@@ -51,7 +51,9 @@ def train(cfg, *, resume=None, epoch_hook=None):
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
     train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
-    val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False, **ds_kw)
+    val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
+                             return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
+                             **ds_kw)
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
           f"depth_source={cfg['depth_source']} | kpt_order={cfg['kpt_order']}")
 

@@ -106,8 +106,8 @@ def select(history, reference):
                key=lambda row: (score(row, reference), -row["epoch"]))
 
 
-def train_seed(seed, csv_path, coco):
-    folder = RESULTS / f"seed_{seed}"
+def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw"):
+    folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
     weights.mkdir(exist_ok=True)
@@ -116,7 +116,7 @@ def train_seed(seed, csv_path, coco):
     history = state["history"] if state else []
     if state and state["epoch"] != len(history):
         raise RuntimeError(f"Invalid epoch state for seed {seed}")
-    cfg = {**BASE_CFG, "seed": seed, "epochs": EPOCHS, "depth_source": "gt", "kpt_order": "raw",
+    cfg = {**BASE_CFG, "seed": seed, "epochs": EPOCHS, "depth_source": depth_source, "kpt_order": kpt_order,
            "csv_path": str(csv_path), "coco_json": str(coco), "ckpt_dir": str(weights),
            "log_dir": str(folder)}
     if state:
@@ -148,12 +148,16 @@ def train_seed(seed, csv_path, coco):
     return history, weights, run_name(cfg)
 
 
-def finalize(runs, csv_path, coco):
-    reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
+def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None):
+    output_root = output_root or RESULTS
+    if reference is None:
+        reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
     if not all(isfinite(v) and v > 0 for v in reference.values()):
         raise ValueError(f"Invalid epoch-100 reference: {reference}")
     lock = {"reference_epoch": EPOCHS, "eligible_epochs": [6, EPOCHS],
             "reference_validation_mean": reference, "selected": {}}
+    if reference_hash is not None:
+        lock["imported_reference_lock_sha256"] = reference_hash
     for seed, (history, weights, name) in runs.items():
         row = select([{"epoch": r["epoch"], **r["validation"]} for r in history], reference)
         checkpoint = weights / f"epoch_{row['epoch']:03d}.pt"
@@ -162,10 +166,10 @@ def finalize(runs, csv_path, coco):
         lock["selected"][str(seed)] = {
             "epoch": row["epoch"], "relative_improvement_mean": score(row, reference),
             "validation": {key: row[key] for key in METRICS},
-            "epoch_weights": str(checkpoint.relative_to(RESULTS)), "sha256": digest(checkpoint),
-            "evaluation_weights": str(selected.relative_to(RESULTS)),
+            "epoch_weights": str(checkpoint.relative_to(output_root)), "sha256": digest(checkpoint),
+            "evaluation_weights": str(selected.relative_to(output_root)),
         }
-    lock_path = RESULTS / "selection_lock.json"
+    lock_path = output_root / "selection_lock.json"
     if lock_path.exists():
         if read_json(lock_path) != lock:
             raise RuntimeError("Validation selection differs from the locked run")
@@ -174,25 +178,26 @@ def finalize(runs, csv_path, coco):
 
     rows = []
     for seed, entry in lock["selected"].items():
-        selected = RESULTS / entry["evaluation_weights"]
-        checkpoint = RESULTS / entry["epoch_weights"]
+        selected = output_root / entry["evaluation_weights"]
+        checkpoint = output_root / entry["epoch_weights"]
         if not selected.is_file() or digest(selected) != entry["sha256"]:
             temporary = selected.with_suffix(".tmp")
             temporary.write_bytes(checkpoint.read_bytes())
             temporary.replace(selected)
         result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
-    (RESULTS / "test_results.csv").write_bytes(csv_data(rows))
+    (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
                  "point_angle_nonshort_mae_deg", "light_acc", "kpt_px_canon", "objectness_f1",
                  "mean_iou", "height_mae_cm") or key.endswith(("_precision", "_recall", "_f1")))]
-    write_json(RESULTS / "test_summary.json", {
+    write_json(output_root / "test_summary.json", {
         "dataset_id": DATASET_ID, "seeds": list(SEEDS), "test_images": SPLIT_SIZES["test"],
         "selected_epochs": {seed: entry["epoch"] for seed, entry in lock["selected"].items()},
         "test_mean": {key: mean(row[key] for row in rows) for key in mean_keys
                       if all(row[key] is not None and isfinite(row[key]) for row in rows)},
     })
-    print(f"Completed evaluation: {RESULTS / 'test_summary.json'}", flush=True)
+    print(f"Completed evaluation: {output_root / 'test_summary.json'}", flush=True)
+    return rows
 
 
 def main():
@@ -213,6 +218,9 @@ def main():
     torch.backends.cudnn.allow_tf32 = False
     RESULTS.mkdir(parents=True, exist_ok=True)
     with FileLock(str(RESULTS / "run.lock"), timeout=0):
+        if (RESULTS / "test_summary.json").is_file():
+            print(f"GT/raw has completed: {RESULTS / 'test_summary.json'}")
+            return
         csv_path = RESULTS / "final_dataset.csv"
         inputs = csv_data(rows)
         protocol = dict(dataset=dataset, seeds=list(SEEDS), epochs=EPOCHS, precision="FP32",
