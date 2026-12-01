@@ -20,6 +20,11 @@ Nama: v3_{depth_source}_{kpt_order}_{encoder}_{loss}
 import os
 import csv
 import time
+import json
+import hashlib
+from pathlib import Path
+from local_runtime import configure_runtime, profile
+configure_runtime()
 import torch
 from torch.utils.data import DataLoader
 
@@ -37,7 +42,7 @@ def run_name(cfg):
     return f"v3_{cfg['depth_source']}_{cfg['kpt_order']}_{cfg['encoder_name']}_{cfg['depth_loss_name']}"
 
 
-def train(cfg):
+def train(cfg, *, resume=None, epoch_hook=None):
     assert cfg["depth_source"] in ("gt", "pseudo")
     name = run_name(cfg)
     device = cfg["device"]
@@ -50,27 +55,46 @@ def train(cfg):
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
           f"depth_source={cfg['depth_source']} | kpt_order={cfg['kpt_order']}")
 
-    dl = DataLoader(train_ds, batch_size=cfg["batch_size"], shuffle=True,
+    sampler_rng = torch.Generator() if epoch_hook else None
+    sampler = torch.utils.data.RandomSampler(train_ds, generator=sampler_rng) if sampler_rng else None
+    dl = DataLoader(train_ds, batch_size=cfg["batch_size"], shuffle=sampler is None, sampler=sampler,
                     num_workers=cfg["num_workers"], collate_fn=collate_fn, drop_last=True,
-                    persistent_workers=cfg["num_workers"] > 0)
+                    persistent_workers=cfg["num_workers"] > 0,
+                    generator=torch.Generator().manual_seed(cfg["seed"]) if epoch_hook else None)
 
     torch.manual_seed(cfg["seed"])
-    model = MultiTaskNet(encoder_name=cfg["encoder_name"], pretrained=cfg["pretrained"],
+    model = MultiTaskNet(encoder_name=cfg["encoder_name"], pretrained=cfg["pretrained"] and resume is None,
                          max_objects=cfg["max_objects"]).to(device)
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg["lr"] * 10, epochs=cfg["epochs"],
                                                 steps_per_epoch=len(dl), pct_start=0.3)
+    start = 0
+    if resume is not None:
+        model.load_state_dict(resume["model"])
+        opt.load_state_dict(resume["optimizer"])
+        sched.load_state_dict(resume["scheduler"])
+        torch.set_rng_state(resume["rng"])
+        torch.cuda.set_rng_state_all(resume["cuda_rng"])
+        start = resume["epoch"]
 
-    os.makedirs("logs", exist_ok=True); os.makedirs(cfg["ckpt_dir"], exist_ok=True)
-    log_f = open(f"logs/{name}.csv", "w", newline="")
+    log_dir=Path(cfg.get('log_dir',profile()['log_dir']));log_dir.mkdir(parents=True,exist_ok=True)
+    os.makedirs(cfg["ckpt_dir"], exist_ok=True)
+    log_f = open(log_dir/f'{name}.csv', "a" if start else "w", newline="",encoding='utf-8')
     log_w = csv.writer(log_f)
-    log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                    "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+    if not start:
+        log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
+                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
 
-    for epoch in range(cfg["epochs"]):
+    history = []
+    metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
+                  data_sha256={p:hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in [cfg['csv_path'],cfg['coco_json']]})
+    (log_dir/f'{name}_config.json').write_text(json.dumps(metadata,indent=2),encoding='utf-8',newline='\n')
+    for epoch in range(start, cfg["epochs"]):
         t0 = time.time()
+        if sampler_rng is not None:
+            sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
@@ -98,15 +122,18 @@ def train(cfg):
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
 
             opt.zero_grad(set_to_none=True)
+            if not torch.isfinite(loss):raise FloatingPointError('Nonfinite training loss')
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0,error_if_nonfinite=True)
             opt.step(); sched.step()
             agg["total"] += loss.item(); n += 1
             if cfg.get("max_steps") and n >= cfg["max_steps"]:
                 break
 
         row = {k: agg[k] / max(n, 1) for k in agg}
-        val = evaluate_model(model, val_ds, device, num_workers=cfg["num_workers"])
+        val = evaluate_model(model, val_ds, device, num_workers=cfg["num_workers"],
+                             include_test_metrics=epoch_hook is not None,
+                             final_breakdown=epoch_hook is not None)
         sec = time.time() - t0
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
               + (f" kpt {row['kpt']:.4f} iou {row['iou']:.3f}" if use_det else "")
@@ -116,9 +143,18 @@ def train(cfg):
                         row["light"], row["height"], opt.param_groups[0]["lr"], int(use_det)]
                        + [val[k] for k in VAL_KEYS] + [round(sec, 1)])
         log_f.flush()
-        torch.save(model.state_dict(), os.path.join(cfg["ckpt_dir"], f"{name}_last.pt"))
+        if epoch_hook is not None:
+            epoch_hook(epoch + 1, model, opt, sched, val, row, sec)
+        else:
+            torch.save(model.state_dict(), os.path.join(cfg["ckpt_dir"], f"{name}_last.pt"))
+            history.append(dict(epoch=epoch+1,**val))
+            (log_dir/f'{name}_validation.json').write_text(json.dumps(history,indent=2),encoding='utf-8',newline='\n')
 
     log_f.close()
+    if epoch_hook is not None:
+        return
+    (log_dir/f'{name}_selected.json').write_text(
+        json.dumps(dict(epoch=cfg["epochs"], rule="last_epoch"), indent=2), encoding='utf-8')
     return os.path.join(cfg["ckpt_dir"], f"{name}_last.pt")
 
 
@@ -145,12 +181,14 @@ BASE_CFG = {
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--depth_source", nargs="+", default=["gt", "pseudo"])
-    ap.add_argument("--kpt_order", nargs="+", default=["raw", "canonical"])
+    ap.add_argument("--depth_source", nargs="+", choices=['gt','pseudo'], default=["gt", "pseudo"])
+    ap.add_argument("--kpt_order", nargs="+", choices=['raw','canonical'], default=["raw", "canonical"])
     ap.add_argument("--encoder", default=BASE_CFG["encoder_name"])
     ap.add_argument("--epochs", type=int, default=BASE_CFG["epochs"])
     ap.add_argument("--max_steps", type=int, default=0, help="smoke test: batasi step per epoch")
     ap.add_argument("--ckpt_dir", default=BASE_CFG["ckpt_dir"])
+    ap.add_argument('--log_dir',default=profile()['log_dir'])
+    ap.add_argument('--no_test',action='store_true',help='Train and save final-epoch weights without evaluating the test split')
     args = ap.parse_args()
 
     results = []
@@ -159,13 +197,15 @@ if __name__ == "__main__":
             cfg = {**BASE_CFG, "depth_source": ds_src, "kpt_order": kord,
                    "encoder_name": args.encoder, "epochs": args.epochs,
                    "max_steps": args.max_steps, "ckpt_dir": args.ckpt_dir,
+                   'log_dir':args.log_dir,
                    "detection_start_epoch": min(BASE_CFG["detection_start_epoch"], args.epochs - 1)}
             ckpt = train(cfg)
-            results.append(evaluate_ckpt(ckpt, cfg["csv_path"], cfg["coco_json"], "test"))
-            print_table(results[-1:])
+            if not args.no_test:
+                results.append(evaluate_ckpt(ckpt, cfg["csv_path"], cfg["coco_json"], "test"))
+                print_table(results[-1:])
 
-    out_csv = "eval_results_v3.csv" if args.ckpt_dir == BASE_CFG["ckpt_dir"] else \
-        os.path.join(args.ckpt_dir, "eval_results_v3.csv")
+    if args.no_test:raise SystemExit(0)
+    out_csv = os.path.join(args.log_dir, "eval_results_v3.csv")
     with open(out_csv, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(results[0].keys()))
         w.writeheader(); w.writerows(results)

@@ -45,11 +45,12 @@ class CrossingDataset(Dataset):
     def __init__(self, csv_path, split, coco_json,
                     use_teacher=False, max_objects=4, img_size=IMG_SIZE,
                     depth_scale=DEPTH_SCALE, depth_min=0.001, depth_max=20.0,
-                    transform=None, kpt_order="raw"):
+                    transform=None, kpt_order="raw", return_raw_keypoints=False):
         # kpt_order: "raw"       = urutan keypoint apa adanya dari anotasi COCO
         #            "canonical" = diurutkan ulang ke [TL, TR, BL, BR] (kpt_order.py)
         assert kpt_order in ("raw", "canonical"), kpt_order
         self.kpt_order = kpt_order
+        self.return_raw_keypoints = return_raw_keypoints
         self.use_teacher = use_teacher
         self.max_objects = max_objects
         self.img_size = img_size
@@ -58,7 +59,7 @@ class CrossingDataset(Dataset):
         self.transform = transform
 
         # --- anotasi dari coco (bbox/keypoint), diindeks per frame_id ---
-        with open(coco_json) as f:
+        with open(coco_json, encoding="utf-8-sig") as f:
             coco = json.load(f)
         self.obj_cat_id = next((c["id"] for c in coco["categories"] if "keypoints" in c), 1)
         id2fid = {im["id"]: parse_frame_id(im["file_name"]) for im in coco["images"]}
@@ -72,7 +73,7 @@ class CrossingDataset(Dataset):
 
         # --- daftar frame untuk split ini ---
         self.rows = []
-        with open(csv_path) as f:
+        with open(csv_path, encoding="utf-8-sig") as f:
             for r in csv.DictReader(f):
                 if r["split"] == split:
                     self.rows.append(r)
@@ -118,6 +119,7 @@ class CrossingDataset(Dataset):
         M = self.max_objects
         bbox = torch.zeros(M, 4, dtype=torch.float32)
         kpts = torch.zeros(M, 4, 3, dtype=torch.float32)
+        raw_kpts = torch.zeros_like(kpts) if self.return_raw_keypoints else None
         obj_mask = torch.zeros(M, dtype=torch.float32)
         obj_anns = [a for a in self.anns_by_fid.get(fid, []) if a["category_id"] == self.obj_cat_id]
 
@@ -133,6 +135,9 @@ class CrossingDataset(Dataset):
             bbox[si] = torch.tensor([(x + w/2)/ow, (y + h/2)/oh, w/ow, h/oh], dtype=torch.float32)
             kp = a.get("keypoints", [])
             kp = [kp[3*j:3*j+3] for j in range(min(4, len(kp)//3))]
+            if raw_kpts is not None:
+                for j, (kx, ky, v) in enumerate(kp):
+                    raw_kpts[si, j] = torch.tensor([kx / ow, ky / oh, float(v > 0)])
             if self.kpt_order == "canonical":
                 kp = canonicalize(kp)
             for j, (kx, ky, v) in enumerate(kp):
@@ -148,6 +153,8 @@ class CrossingDataset(Dataset):
             "frame_id": fid,
         }
         
+        if raw_kpts is not None:
+            sample["raw_keypoints"] = raw_kpts
         if self.transform:
             sample = self.transform(sample)
             
@@ -160,6 +167,8 @@ def collate_fn(batch):
                 "bbox", "obj_mask", "keypoints", "light", "height_cm"]:
         out[k] = torch.stack([b[k] for b in batch], dim=0)
         
+    if "raw_keypoints" in batch[0]:
+        out["raw_keypoints"] = torch.stack([b["raw_keypoints"] for b in batch])
     out["frame_id"] = [b["frame_id"] for b in batch]
     
     return out

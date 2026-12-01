@@ -1,5 +1,7 @@
 # Zebra-Crossing Multi-Task Network: v3 Experiment Summary
 
+最新版データによる移入元 `GT/raw` の100エポック・3 seed・FP32実験を追加しました。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
+
 [English](#english) | [日本語](#日本語)
 
 ---
