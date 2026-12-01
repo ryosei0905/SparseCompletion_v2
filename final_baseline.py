@@ -390,11 +390,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     default = ROOT / "data" if (ROOT / "data").is_dir() else ROOT.parent / "SparseCompletion_data"
     parser.add_argument("--data-root", type=Path, default=default)
-    parser.add_argument("--condition", type=str.lower, choices=("all", *CONDITIONS), default="gt/raw",
-                        help="Select a training condition (default: gt/raw) or all four")
+    parser.add_argument("--condition", nargs="+", action="extend", type=str.lower, choices=("all", *CONDITIONS),
+                        help="Select one or more conditions (default: all four)")
     parser.add_argument("--verify", action="store_true", help="Verify inputs without starting training")
     args = parser.parse_args()
-    requested = CONDITIONS if args.condition == "all" else (args.condition,)
+    choices = set(args.condition or ("all",))
+    if "all" in choices and len(choices) > 1:
+        parser.error("Use all on its own, or list the individual conditions")
+    requested = CONDITIONS if "all" in choices else tuple(condition for condition in CONDITIONS if condition in choices)
     rows, coco, dataset = final_inputs(args.data_root.resolve())
     reference_ready = (RESULTS / "test_summary.json").is_file()
     snapshot = teacher_snapshot() if any(condition.startswith("pseudo/") for condition in requested) else None
