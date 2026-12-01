@@ -4,6 +4,7 @@ export
 ds_v3
 *.zip
 /.local/
+/data/
 /.cache/
 /.conda/
 __pycache__/

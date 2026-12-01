@@ -197,7 +197,9 @@ def finalize(runs, csv_path, coco):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-root", type=Path, default=ROOT.parent / "SparseCompletion")
+    data_view = ROOT / "data"
+    default_data = data_view if data_view.is_dir() else ROOT.parent / "SparseCompletion_data"
+    parser.add_argument("--data-root", type=Path, default=default_data)
     parser.add_argument("--verify", action="store_true", help="Check the dataset without starting training")
     args = parser.parse_args()
     rows, coco, dataset = final_inputs(args.data_root.resolve())

@@ -19,7 +19,7 @@ PowerShellから実行する。既存の `SparseCompletion` のConda環境・モ
 .\START_FINAL_BASELINE.cmd
 ```
 
-データの照合だけを実行するには `--verify` を付ける。別の場所にデータがある場合は `--data-root` に、`annotations/final` と `final/valid` を備えたワークスペースを指定する。環境やキャッシュの場所は `SPARSECOMPLETION_PYTHON` と `SPARSECOMPLETION_CACHE` で指定できる。
+データの照合だけを実行するには `--verify` を付ける。データは `data/` を通じて両リポジトリで共有する。`data/` がない場合は隣の `SparseCompletion_data/` を使う。別の場所にデータがある場合は `--data-root` に、`annotations/final`、`final/valid`、`shared_data` を備えたディレクトリを指定する。環境やキャッシュの場所は `SPARSECOMPLETION_PYTHON` と `SPARSECOMPLETION_CACHE` で指定できる。[共有データの配置](DATA_LAYOUT_JA.md)
 
 ## 重み選定と結果
 
