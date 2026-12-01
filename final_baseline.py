@@ -106,8 +106,8 @@ def select(history, reference):
                key=lambda row: (score(row, reference), -row["epoch"]))
 
 
-def train_seed(seed, csv_path, coco):
-    folder = RESULTS / f"seed_{seed}"
+def train_seed(seed, csv_path, coco, *, output_root=None, training_options=None):
+    folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
     weights.mkdir(exist_ok=True)
@@ -118,7 +118,7 @@ def train_seed(seed, csv_path, coco):
         raise RuntimeError(f"Invalid epoch state for seed {seed}")
     cfg = {**BASE_CFG, "seed": seed, "epochs": EPOCHS, "depth_source": "gt", "kpt_order": "raw",
            "csv_path": str(csv_path), "coco_json": str(coco), "ckpt_dir": str(weights),
-           "log_dir": str(folder)}
+           "log_dir": str(folder), **(training_options or {})}
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -148,12 +148,16 @@ def train_seed(seed, csv_path, coco):
     return history, weights, run_name(cfg)
 
 
-def finalize(runs, csv_path, coco):
-    reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
+def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_id=None, evaluator=None):
+    output_root = output_root or RESULTS
+    if reference is None:
+        reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
     if not all(isfinite(v) and v > 0 for v in reference.values()):
         raise ValueError(f"Invalid epoch-100 reference: {reference}")
     lock = {"reference_epoch": EPOCHS, "eligible_epochs": [6, EPOCHS],
             "reference_validation_mean": reference, "selected": {}}
+    if reference_id is not None:
+        lock["reference_id"] = reference_id
     for seed, (history, weights, name) in runs.items():
         row = select([{"epoch": r["epoch"], **r["validation"]} for r in history], reference)
         checkpoint = weights / f"epoch_{row['epoch']:03d}.pt"
@@ -162,10 +166,10 @@ def finalize(runs, csv_path, coco):
         lock["selected"][str(seed)] = {
             "epoch": row["epoch"], "relative_improvement_mean": score(row, reference),
             "validation": {key: row[key] for key in METRICS},
-            "epoch_weights": str(checkpoint.relative_to(RESULTS)), "sha256": digest(checkpoint),
-            "evaluation_weights": str(selected.relative_to(RESULTS)),
+            "epoch_weights": str(checkpoint.relative_to(output_root)), "sha256": digest(checkpoint),
+            "evaluation_weights": str(selected.relative_to(output_root)),
         }
-    lock_path = RESULTS / "selection_lock.json"
+    lock_path = output_root / "selection_lock.json"
     if lock_path.exists():
         if read_json(lock_path) != lock:
             raise RuntimeError("Validation selection differs from the locked run")
@@ -174,58 +178,73 @@ def finalize(runs, csv_path, coco):
 
     rows = []
     for seed, entry in lock["selected"].items():
-        selected = RESULTS / entry["evaluation_weights"]
-        checkpoint = RESULTS / entry["epoch_weights"]
+        selected = output_root / entry["evaluation_weights"]
+        checkpoint = output_root / entry["epoch_weights"]
         if not selected.is_file() or digest(selected) != entry["sha256"]:
             temporary = selected.with_suffix(".tmp")
             temporary.write_bytes(checkpoint.read_bytes())
             temporary.replace(selected)
-        result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True)
+        result = (evaluator or evaluate_ckpt)(str(selected), str(csv_path), str(coco), split="test",
+                                             final_breakdown=True)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
-    (RESULTS / "test_results.csv").write_bytes(csv_data(rows))
+    (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
                  "point_angle_nonshort_mae_deg", "light_acc", "kpt_px_canon", "objectness_f1",
-                 "mean_iou", "height_mae_cm") or key.endswith(("_precision", "_recall", "_f1")))]
-    write_json(RESULTS / "test_summary.json", {
+                 "mean_iou", "height_mae_cm", "external_light_acc", "external_light_bal_acc")
+                 or key.endswith(("_precision", "_recall", "_f1")))]
+    write_json(output_root / "test_summary.json", {
         "dataset_id": DATASET_ID, "seeds": list(SEEDS), "test_images": SPLIT_SIZES["test"],
         "selected_epochs": {seed: entry["epoch"] for seed, entry in lock["selected"].items()},
         "test_mean": {key: mean(row[key] for row in rows) for key in mean_keys
                       if all(row[key] is not None and isfinite(row[key]) for row in rows)},
     })
-    print(f"Completed evaluation: {RESULTS / 'test_summary.json'}", flush=True)
+    print(f"Completed evaluation: {output_root / 'test_summary.json'}", flush=True)
+
+
+def default_data_root():
+    data_view = ROOT / "data"
+    return data_view if data_view.is_dir() else ROOT.parent / "SparseCompletion_data"
+
+
+def configure_fp32():
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA is required for training")
+    torch.set_float32_matmul_precision("highest")
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+
+
+def prepare_run(rows, dataset, output_root, *, settings=None, extra_sources=()):
+    csv_path = output_root / "final_dataset.csv"
+    inputs = csv_data(rows)
+    protocol = dict(dataset=dataset, seeds=list(SEEDS), epochs=EPOCHS, precision="FP32",
+                    depth_source="gt", kpt_order="raw", batch_size=BASE_CFG["batch_size"],
+                    source_sha256={name: digest(ROOT / name) for name in (*MODEL_FILES, *extra_sources)},
+                    effective_csv_sha256=sha256(inputs).hexdigest(),
+                    torch_version=str(torch.__version__), **(settings or {}))
+    config_path = output_root / "protocol.json"
+    if config_path.exists():
+        if read_json(config_path) != protocol or digest(csv_path) != protocol["effective_csv_sha256"]:
+            raise RuntimeError("The current protocol or inputs differ from the existing run")
+    else:
+        csv_path.write_bytes(inputs)
+        write_json(config_path, protocol)
+    return csv_path
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    data_view = ROOT / "data"
-    default_data = data_view if data_view.is_dir() else ROOT.parent / "SparseCompletion_data"
-    parser.add_argument("--data-root", type=Path, default=default_data)
+    parser.add_argument("--data-root", type=Path, default=default_data_root())
     parser.add_argument("--verify", action="store_true", help="Check the dataset without starting training")
     args = parser.parse_args()
     rows, coco, dataset = final_inputs(args.data_root.resolve())
     if args.verify:
         print(json.dumps(dataset, indent=2))
         return
-    if not torch.cuda.is_available():
-        parser.error("CUDA is required for this baseline")
-    torch.set_float32_matmul_precision("highest")
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.backends.cudnn.allow_tf32 = False
+    configure_fp32()
     RESULTS.mkdir(parents=True, exist_ok=True)
     with FileLock(str(RESULTS / "run.lock"), timeout=0):
-        csv_path = RESULTS / "final_dataset.csv"
-        inputs = csv_data(rows)
-        protocol = dict(dataset=dataset, seeds=list(SEEDS), epochs=EPOCHS, precision="FP32",
-                        depth_source="gt", kpt_order="raw", batch_size=BASE_CFG["batch_size"],
-                        source_sha256={name: digest(ROOT / name) for name in MODEL_FILES},
-                        effective_csv_sha256=sha256(inputs).hexdigest(), torch_version=str(torch.__version__))
-        config_path = RESULTS / "protocol.json"
-        if config_path.exists():
-            if read_json(config_path) != protocol or digest(csv_path) != protocol["effective_csv_sha256"]:
-                raise RuntimeError("The current protocol or inputs differ from the existing run")
-        else:
-            csv_path.write_bytes(inputs)
-            write_json(config_path, protocol)
+        csv_path = prepare_run(rows, dataset, RESULTS)
         runs = {seed: train_seed(seed, csv_path, coco) for seed in SEEDS}
         finalize(runs, csv_path, coco)
 

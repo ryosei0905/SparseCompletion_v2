@@ -56,6 +56,28 @@ def _pairwise_mean(xy):
     return d[:, iu[0], iu[1]].mean(-1)
 
 
+def signal_metrics(cm, include_macro_f1=True):
+    metrics = {"light_acc": cm.diag().sum().item() / max(cm.sum().item(), 1)}
+    recalls, f1s = [], []
+    for i, name in enumerate(LIGHT_NAMES):
+        tp = cm[i, i].item()
+        support = cm[i].sum().item()
+        predicted = cm[:, i].sum().item()
+        precision = tp / predicted if predicted else 0.
+        recall = tp / support if support else float("nan")
+        f1 = 2 * precision * recall / (precision + recall) if support and (precision + recall) > 0 else 0.
+        metrics.update({f"light_{name}_precision": precision, f"light_{name}_recall": recall,
+                        f"light_{name}_f1": f1, f"light_{name}_support": support})
+        if support:
+            recalls.append(recall)
+            f1s.append(f1)
+    metrics["light_bal_acc"] = sum(recalls) / max(len(recalls), 1)
+    if include_macro_f1:
+        metrics["light_macro_f1"] = sum(f1s) / max(len(f1s), 1)
+    metrics["light_cm"] = cm.tolist()
+    return metrics
+
+
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
                    final_breakdown=False):
@@ -85,7 +107,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
                 batch[k] = batch[k].to(device)
         out = model(batch["image"])
         B = batch["image"].shape[0]
-        height_errors.extend((out['log_height'].float().exp()-batch['height_cm']).abs().flatten().cpu().tolist())
+        if "log_height" in out:
+            height_errors.extend((out["log_height"].float().exp()-batch["height_cm"]).abs().flatten().cpu().tolist())
         predicted=out['objectness'].sigmoid()>=.5;target=batch['obj_mask']>.5
         object_cm+=torch.tensor([(predicted&target).sum().item(),(predicted&~target).sum().item(),(~predicted&target).sum().item(),(~predicted&~target).sum().item()])
 
@@ -145,25 +168,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         for k in ["RMSE", "delta1", "AbsRel"]:
             res[f"{z}_{k}"] = zsum[z][k] / zn[z] if zn[z] else float("nan")
     res["mean_iou"] = iou_sum / max(iou_n, 1)
-    tot = light_cm.sum().item()
-    res["light_acc"] = light_cm.diag().sum().item() / max(tot, 1)
-    recalls = [light_cm[i, i].item() / light_cm[i].sum().item()
-               for i in range(3) if light_cm[i].sum() > 0]
-    res["light_bal_acc"] = sum(recalls) / max(len(recalls), 1)
-    # per kelas: precision, recall (= akurasi per kelas), F1, support
-    f1s = []
-    for i, nm in enumerate(LIGHT_NAMES):
-        tp = light_cm[i, i].item(); sup = light_cm[i].sum().item(); npred = light_cm[:, i].sum().item()
-        prec = tp / npred if npred else 0.0
-        rec = tp / sup if sup else float("nan")
-        f1 = 2 * prec * rec / (prec + rec) if sup and (prec + rec) > 0 else 0.0
-        res[f"light_{nm}_precision"] = prec; res[f"light_{nm}_recall"] = rec
-        res[f"light_{nm}_f1"] = f1; res[f"light_{nm}_support"] = sup
-        if sup:
-            f1s.append(f1)
-    if include_test_metrics:
-        res["light_macro_f1"] = sum(f1s) / max(len(f1s), 1)
-    res["light_cm"] = light_cm.tolist()          # baris = GT, kolom = prediksi
+    res.update(signal_metrics(light_cm, include_macro_f1=include_test_metrics))
     if include_test_metrics:
         res.update(point_angle_mae_deg=angle_sum / angle_count if angle_count else None,
                    point_angle_count=angle_count,
@@ -179,8 +184,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         res[f"kpt_px_{nm}"] = corner_sum[i].item() / max(n_obj, 1)
     res["kpt_pck10"] = pck / max(kn, 1)
     res["kpt_spread"] = spread_sum / max(spread_n, 1)
-    res['height_mae_cm']=sum(height_errors)/max(len(height_errors),1)
-    res['height_rmse_cm']=(sum(e*e for e in height_errors)/max(len(height_errors),1))**.5
+    if height_errors:
+        res["height_mae_cm"] = sum(height_errors) / len(height_errors)
+        res["height_rmse_cm"] = (sum(e*e for e in height_errors) / len(height_errors))**.5
     tp,fp,fn,tn=object_cm.tolist()
     res.update(objectness_tp=tp,objectness_fp=fp,objectness_fn=fn,objectness_tn=tn,
                objectness_precision=tp/max(tp+fp,1),objectness_recall=tp/max(tp+fn,1),objectness_f1=2*tp/max(2*tp+fp+fn,1))
@@ -199,17 +205,20 @@ def parse_v3_name(fname):
 
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
-                  split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False):
+                  split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
+                  model_options=None, extra_evaluation=None):
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
                          return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
-                         max_objects=max_objects).to(device)
+                         max_objects=max_objects, **(model_options or {})).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
     res = evaluate_model(model, ds, device, num_workers=num_workers,
                          include_test_metrics=split == "test", final_breakdown=final_breakdown)
+    if extra_evaluation:
+        res.update(extra_evaluation(model, device))
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 

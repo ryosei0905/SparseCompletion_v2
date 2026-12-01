@@ -38,6 +38,20 @@ from evaluate_v3 import evaluate_model, evaluate_ckpt, print_table
 VAL_KEYS = ["delta1", "AbsRel", "mean_iou", "light_bal_acc", "kpt_px_idx", "kpt_px_canon", "kpt_spread"]
 
 
+def midpoint_angle_loss(points, targets, object_mask):
+    scale = points.new_tensor([256., -512.])
+    predicted = (points[..., :2, :].mean(-2) - points[..., 2:, :].mean(-2)) * scale
+    truth = (targets[..., :2, :2].mean(-2) - targets[..., 2:, :2].mean(-2)) * scale
+    valid = (object_mask > .5) & (targets[..., 2] > .5).all(-1) & (truth.square().sum(-1) > 1.)
+
+    def doubled(direction):
+        x, y = direction.unbind(-1)
+        return torch.stack((x*x - y*y, 2*x*y), -1) / direction.square().sum(-1, keepdim=True).clamp(min=1.)
+
+    error = 1. - (doubled(predicted) * doubled(truth)).sum(-1)
+    return error[valid].sum() / valid.sum().clamp(min=1)
+
+
 def run_name(cfg):
     return f"v3_{cfg['depth_source']}_{cfg['kpt_order']}_{cfg['encoder_name']}_{cfg['depth_loss_name']}"
 
@@ -47,6 +61,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
+    angle_weight = cfg.get("angle_weight", 0.)
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
@@ -64,7 +79,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
 
     torch.manual_seed(cfg["seed"])
     model = MultiTaskNet(encoder_name=cfg["encoder_name"], pretrained=cfg["pretrained"] and resume is None,
-                         max_objects=cfg["max_objects"]).to(device)
+                         max_objects=cfg["max_objects"], **cfg.get("model_options", {})).to(device)
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
@@ -83,9 +98,14 @@ def train(cfg, *, resume=None, epoch_hook=None):
     os.makedirs(cfg["ckpt_dir"], exist_ok=True)
     log_f = open(log_dir/f'{name}.csv', "a" if start else "w", newline="",encoding='utf-8')
     log_w = csv.writer(log_f)
+    loss_columns = ["total", "depth", "obj", "bbox", "iou", "kpt", "light"]
+    if cfg.get("model_options", {}).get("predict_height", True):
+        loss_columns.append("height")
+    if angle_weight:
+        loss_columns.append("angle")
     if not start:
-        log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+        log_w.writerow(["epoch", "loss_total", *loss_columns[1:], "lr", "det_active"]
+                       + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
 
     history = []
     metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
@@ -97,7 +117,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
             sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
-        agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
+        agg = dict.fromkeys(loss_columns, 0.)
         n = 0
         for batch in dl:
             for k in batch:
@@ -115,11 +135,18 @@ def train(cfg, *, resume=None, epoch_hook=None):
             if use_det:
                 l_obj, l_bbox, l_kpt, l_light, _, _, iou = detection_loss(
                     out, batch, cfg["w_bbox_l1"], cfg["w_bbox_ciou"])
-                l_h = height_loss(out, batch)
                 loss = (loss + cfg["w_obj"] * l_obj + cfg["w_bbox"] * l_bbox + cfg["w_kpt"] * l_kpt
-                        + cfg["w_light"] * l_light + cfg["w_height"] * l_h)
+                        + cfg["w_light"] * l_light)
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
-                agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
+                agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item()
+                if "log_height" in out:
+                    height = height_loss(out, batch)
+                    loss = loss + cfg["w_height"] * height
+                    agg["height"] += height.item()
+                if angle_weight:
+                    angle = midpoint_angle_loss(out["keypoints_reg"], batch["keypoints"], batch["obj_mask"])
+                    loss = loss + angle_weight * angle
+                    agg["angle"] += angle.item()
 
             opt.zero_grad(set_to_none=True)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite training loss')
@@ -139,8 +166,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
               + (f" kpt {row['kpt']:.4f} iou {row['iou']:.3f}" if use_det else "")
               + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f} IoU {val['mean_iou']:.3f}"
               f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f} | {sec:.0f}s", flush=True)
-        log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"], row["iou"], row["kpt"],
-                        row["light"], row["height"], opt.param_groups[0]["lr"], int(use_det)]
+        log_w.writerow([epoch, *(row[k] for k in loss_columns), opt.param_groups[0]["lr"], int(use_det)]
                        + [val[k] for k in VAL_KEYS] + [round(sec, 1)])
         log_f.flush()
         if epoch_hook is not None:
