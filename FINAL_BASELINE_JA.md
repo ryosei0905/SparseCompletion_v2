@@ -16,8 +16,14 @@
 PowerShellから実行する。既存の `SparseCompletion` のConda環境・モデルキャッシュを既定で参照する。
 
 ```powershell
-.\START_FINAL_BASELINE.cmd
+.\START_FINAL_BASELINE.cmd --condition gt/raw
+.\START_FINAL_BASELINE.cmd --condition gt/canonical
+.\START_FINAL_BASELINE.cmd --condition pseudo/raw
+.\START_FINAL_BASELINE.cmd --condition pseudo/canonical
+.\START_FINAL_BASELINE.cmd --condition all
 ```
+
+引数なしは `gt/raw`。他の3条件は、完了済みの `gt/raw` から検証スコアの基準を読み込む。`all` は4条件を順に実行し、完了済みの条件を再利用する。中断後は同じ条件を指定すると、最後に保存したエポックから再開する。
 
 データの照合だけを実行するには `--verify` を付ける。データは `data/` を通じて両リポジトリで共有する。`data/` がない場合は隣の `SparseCompletion_data/` を使う。別の場所にデータがある場合は `--data-root` に、`annotations/final`、`final/valid`、`shared_data` を備えたディレクトリを指定する。環境やキャッシュの場所は `SPARSECOMPLETION_PYTHON` と `SPARSECOMPLETION_CACHE` で指定できる。[共有データの配置](DATA_LAYOUT_JA.md)
 
@@ -33,7 +39,7 @@ PowerShellから実行する。既存の `SparseCompletion` のConda環境・モ
 ## 移入元の4条件比較
 
 ```powershell
-.\START_FINAL_GRID.cmd
+.\START_FINAL_BASELINE.cmd --condition all
 ```
 
 完了済みの `GT/raw` 3本を検証し、追加で `GT/canonical`、`pseudo/raw`、`pseudo/canonical` の各3 seedを学習する。全4条件で100エポックずつ、合計1,200エポック。すでに完了した300エポックを使うため、追加学習は900エポックとなる。
