@@ -29,5 +29,5 @@ for %%I in ("%SPARSECOMPLETION_PYTHON%") do (
   set "PATH=%%~dpI;%%~dpILibrary\bin;%PATH%"
 )
 for %%I in ("%SPARSECOMPLETION_CACHE%") do set "SPARSECOMPLETION_CACHE=%%~fI"
-"%SPARSECOMPLETION_PYTHON%" -u signal_v1.py %*
+"%SPARSECOMPLETION_PYTHON%" -u aux_ablation.py %*
 exit /b %ERRORLEVEL%
