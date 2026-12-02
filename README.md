@@ -1,6 +1,6 @@
 # Zebra-Crossing Multi-Task Network: v3 Experiment Summary
 
-このブランチは新リポジトリの信号識別v1です。外部画像を追加する前の対照を、旧V14の構成で学習します。[学習条件・起動方法](SIGNAL_V1_JA.md)
+このブランチは新リポジトリの信号識別v1です。外部画像を追加する前の対照を、旧V14由来の構成でGT/pseudo × raw/canonicalの4条件で学習します。[学習条件・起動方法](SIGNAL_V1_JA.md)
 
 最新版データによる移入元 `GT/raw` の100エポック・3 seed・FP32実験を追加しました。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
 

@@ -221,7 +221,8 @@ def prepare_run(rows, dataset, output_root, *, settings=None, extra_sources=()):
                     depth_source="gt", kpt_order="raw", batch_size=BASE_CFG["batch_size"],
                     source_sha256={name: digest(ROOT / name) for name in (*MODEL_FILES, *extra_sources)},
                     effective_csv_sha256=sha256(inputs).hexdigest(),
-                    torch_version=str(torch.__version__), **(settings or {}))
+                    torch_version=str(torch.__version__))
+    protocol.update(settings or {})
     config_path = output_root / "protocol.json"
     if config_path.exists():
         if read_json(config_path) != protocol or digest(csv_path) != protocol["effective_csv_sha256"]:

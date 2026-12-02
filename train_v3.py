@@ -65,8 +65,11 @@ def train(cfg, *, resume=None, epoch_hook=None):
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
-    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
-    val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False, **ds_kw)
+    canonical = cfg["kpt_order"] == "canonical"
+    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
+                               return_raw_keypoints=canonical and bool(angle_weight), **ds_kw)
+    val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
+                             return_raw_keypoints=canonical and epoch_hook is not None, **ds_kw)
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
           f"depth_source={cfg['depth_source']} | kpt_order={cfg['kpt_order']}")
 
@@ -144,7 +147,9 @@ def train(cfg, *, resume=None, epoch_hook=None):
                     loss = loss + cfg["w_height"] * height
                     agg["height"] += height.item()
                 if angle_weight:
-                    angle = midpoint_angle_loss(out["keypoints_reg"], batch["keypoints"], batch["obj_mask"])
+                    angle = midpoint_angle_loss(out["keypoints_reg"],
+                                                batch.get("raw_keypoints", batch["keypoints"]),
+                                                batch["obj_mask"])
                     loss = loss + angle_weight * angle
                     agg["angle"] += angle.item()
 
