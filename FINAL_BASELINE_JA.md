@@ -13,7 +13,7 @@
 
 ## 起動
 
-PowerShellから実行する。既存の `SparseCompletion` のConda環境・モデルキャッシュを既定で参照する。
+PowerShellから実行する。起動時にこのリポジトリ内のConda環境・モデルキャッシュを探し、共有する場合は隣の `SparseCompletion_v1`、旧配置では `SparseCompletion` を参照する。子プロセスにも起動時に選んだPythonの絶対パスが渡る。
 
 ```powershell
 .\START_FINAL_BASELINE.cmd
