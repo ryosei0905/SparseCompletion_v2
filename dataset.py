@@ -29,6 +29,7 @@ import torch
 from torch.utils.data import Dataset
 
 from kpt_order import canonicalize
+from augmentation import reflect_keypoints
 
 DEPTH_SCALE = 1.0 / 1000.0
 DEPTH_MIN, DEPTH_MAX = 0.001, 20.0
@@ -45,7 +46,7 @@ class CrossingDataset(Dataset):
     def __init__(self, csv_path, split, coco_json,
                     use_teacher=False, max_objects=4, img_size=IMG_SIZE,
                     depth_scale=DEPTH_SCALE, depth_min=0.001, depth_max=20.0,
-                    transform=None, kpt_order="raw", return_raw_keypoints=False):
+                    transform=None, kpt_order="raw", return_raw_keypoints=False, augmentation=None):
         # kpt_order: "raw"       = urutan keypoint apa adanya dari anotasi COCO
         #            "canonical" = diurutkan ulang ke [TL, TR, BL, BR] (kpt_order.py)
         assert kpt_order in ("raw", "canonical"), kpt_order
@@ -57,6 +58,9 @@ class CrossingDataset(Dataset):
         self.depth_scale = depth_scale
         self.depth_min, self.depth_max = depth_min, depth_max
         self.transform = transform
+        if augmentation is not None and split != "train":
+            raise ValueError("Training augmentation is only valid for the train split")
+        self.augmentation = augmentation
 
         # --- anotasi dari coco (bbox/keypoint), diindeks per frame_id ---
         with open(coco_json, encoding="utf-8-sig") as f:
@@ -91,10 +95,13 @@ class CrossingDataset(Dataset):
         fid = r["frame_id"]
         Ht, Wt = self.img_size
         ow, oh = self.wh.get(fid, (Wt, Ht))
+        flip, brightness, contrast = self.augmentation.parameters(i) if self.augmentation else (False, 1.0, 1.0)
 
         # image [0,1]
         img = Image.open(r["img_path"]).convert("RGB").resize((Wt, Ht), Image.BILINEAR)
         img = torch.from_numpy(np.asarray(img, dtype=np.float32) / 255.0).permute(2, 0, 1)
+        if brightness != 1.0 or contrast != 1.0:
+            img = (((img - 0.5) * contrast + 0.5) * brightness).clamp(0.0, 1.0)
 
         # GT sensor depth + mask
         depth = self._load_depth_npy(r["depth_path"]) * self.depth_scale
@@ -115,6 +122,9 @@ class CrossingDataset(Dataset):
                 teacher = torch.from_numpy(t).unsqueeze(0)
                 has_teacher[0] = 1.0
 
+        if flip:
+            img, depth, depth_mask, teacher = (t.flip(-1) for t in (img, depth, depth_mask, teacher))
+
         # deteksi multi-slot
         M = self.max_objects
         bbox = torch.zeros(M, 4, dtype=torch.float32)
@@ -132,9 +142,13 @@ class CrossingDataset(Dataset):
         for si, a in enumerate(obj_anns):
             obj_mask[si] = 1.0
             x, y, w, h = a["bbox"]
+            if flip:
+                x = ow - x - w
             bbox[si] = torch.tensor([(x + w/2)/ow, (y + h/2)/oh, w/ow, h/oh], dtype=torch.float32)
             kp = a.get("keypoints", [])
             kp = [kp[3*j:3*j+3] for j in range(min(4, len(kp)//3))]
+            if flip:
+                kp = reflect_keypoints(kp, ow)
             if raw_kpts is not None:
                 for j, (kx, ky, v) in enumerate(kp):
                     raw_kpts[si, j] = torch.tensor([kx / ow, ky / oh, float(v > 0)])

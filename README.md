@@ -1,5 +1,7 @@
 # Zebra-Crossing Multi-Task Network: v3 Experiment Summary
 
+このブランチでは、bbox・高さの両方を外した構成でデータ拡張を比較します。[実験条件・起動方法](AUGMENTATION_JA.md)
+
 このブランチは補助タスクの必要性を検証します。移入元と同じ学習・評価条件で、bboxとカメラ高さの有無を比較します。[実験条件・起動方法](AUX_ABLATION_JA.md)
 
 最新版データで移入元の4条件（GT/pseudo × raw/canonical）を比較します。完了済みの `GT/raw` を再利用し、追加3条件を各100エポック・3 seed・FP32で実行できます。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)

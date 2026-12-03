@@ -74,15 +74,17 @@ def imported_results(rows, dataset, *, use_pseudo):
     return rows, results, reference, lock_hash, teacher_hash
 
 
-def write_comparison(results, reference_hash):
+def write_comparison(results, reference_hash, *, output=None, control=IMPORTED,
+                     control_revision=IMPORT_REVISION, delta_label="ablation_minus_imported"):
+    output = output or OUTPUT
     table = []
     summary = {}
     for variant, conditions in results.items():
         for condition, group in conditions.items():
-            imported = {row["seed"]: row for row in results[IMPORTED][condition]}
+            matched = {row["seed"]: row for row in results[control][condition]}
             differences = {metric: [] for metric in COMPARISON_METRICS}
             for row in group:
-                prior = imported[row["seed"]]
+                prior = matched[row["seed"]]
                 entry = {"model": variant, "condition": condition, "seed": row["seed"],
                          "selected_epoch": row["selected_epoch"]}
                 for metric, paired in differences.items():
@@ -97,11 +99,12 @@ def write_comparison(results, reference_hash):
                 "paired_delta_mean": {key: mean(values) for key, values in differences.items()},
                 "paired_delta_sd": {key: stdev(values) for key, values in differences.items()},
             }
-    (OUTPUT / "comparison.csv").write_bytes(baseline.csv_data(table))
-    baseline.write_json(OUTPUT / "comparison.json", {
-        "import_commit": IMPORT_REVISION, "reference_lock_sha256": reference_hash,
+    (output / "comparison.csv").write_bytes(baseline.csv_data(table))
+    baseline.write_json(output / "comparison.json", {
+        "import_commit": IMPORT_REVISION, "control_commit": control_revision, "control_model": control,
+        "reference_lock_sha256": reference_hash,
         "dataset_id": baseline.DATASET_ID, "test_images": baseline.SPLIT_SIZES["test"],
-        "seeds": list(baseline.SEEDS), "delta": "ablation_minus_imported",
+        "seeds": list(baseline.SEEDS), "delta": delta_label,
         "models": summary,
     })
 

@@ -29,6 +29,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
+from augmentation import TrainingAugmentation
 from model import MultiTaskNet
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
@@ -47,10 +48,13 @@ def train(cfg, *, resume=None, epoch_hook=None):
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
+    profile_name = cfg.get("augmentation_profile")
+    augmentation = TrainingAugmentation(profile_name, cfg["seed"]) if profile_name else None
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
-    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
+    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
+                               augmentation=augmentation, **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
                              **ds_kw)
@@ -99,6 +103,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
         t0 = time.time()
         if sampler_rng is not None:
             sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)
+        if augmentation is not None:
+            augmentation.epoch.fill_(epoch)
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
