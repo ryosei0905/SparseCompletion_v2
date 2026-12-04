@@ -1,4 +1,4 @@
-"""Add reviewed ImVisible Red and Green solely to the GT/raw signal loss."""
+"""Add reviewed ImVisible Red and Green solely to the signal loss."""
 
 import argparse
 from collections import Counter
@@ -24,7 +24,6 @@ from model import MultiTaskNet
 
 
 OUTPUT = baseline.ROOT / ".local/signal_imvisible_v1"
-CONDITION = "gt/raw"
 CONTROL = "final-only"
 TREATMENT = "imvisible-red-green"
 DATASET_ID = "reviewed_imvisible_2026-11-19_v1"
@@ -139,11 +138,12 @@ def evaluate_signal(model, loader, device):
     return signal_metrics(matrix)
 
 
-def external_tests(dataset):
+def external_tests(dataset, condition, output):
     loader = DataLoader(dataset, batch_size=8, num_workers=2, persistent_workers=True)
     device = baseline.BASE_CFG["device"]
     reports = {}
-    for name, folder in ((CONTROL, aux.OUTPUT / "main-only/gt_raw"), (TREATMENT, OUTPUT)):
+    for name, folder in ((CONTROL, aux.OUTPUT / "main-only" / condition.replace("/", "_")),
+                         (TREATMENT, output)):
         lock = baseline.read_json(folder / "selection_lock.json")
         model = MultiTaskNet(encoder_name=baseline.BASE_CFG["encoder_name"], pretrained=False,
                              max_objects=baseline.BASE_CFG["max_objects"], **MODEL_OPTIONS).to(device).eval()
@@ -155,7 +155,7 @@ def external_tests(dataset):
             reports[name].append(dict(seed=seed, selected_epoch=entry["epoch"],
                                       **evaluate_signal(model, loader, device)))
     rows = [{"model": name, **row} for name, group in reports.items() for row in group]
-    (OUTPUT / "external_test_results.csv").write_bytes(baseline.csv_data(rows))
+    (output / "external_test_results.csv").write_bytes(baseline.csv_data(rows))
     return reports
 
 
@@ -178,36 +178,43 @@ def signal_report(reports):
     return groups
 
 
-def run(rows, coco, dataset, train_images, test_images, identity, reference, reference_hash, control, control_hash):
+def run(condition, rows, coco, dataset, train_images, test_images, identity, reference, reference_hash,
+        control, control_hash, teacher_hash):
+    source, order = condition.split("/")
+    output = OUTPUT / condition.replace("/", "_")
     csv_path = baseline.prepare_run(
-        OUTPUT, rows, dataset, extra_sources=("signal_imvisible.py", "augmentation.py",
+        output, rows, dataset, extra_sources=("signal_imvisible.py", "augmentation.py",
                                               "augmentation_v1.py", "aux_ablation.py"),
-        depth_source="gt", kpt_order="raw", model_options=MODEL_OPTIONS, augmentation_profile=None,
+        depth_source=source, kpt_order=order, model_options=MODEL_OPTIONS, augmentation_profile=None,
+        teacher_coverage_sha256=teacher_hash,
         control_commit=CONTROL_REVISION, control_test_sha256=control_hash, external=identity,
         external_weight=EXTERNAL_WEIGHT, external_per_class=EXTERNAL_PER_CLASS,
         reference_lock_sha256=reference_hash,
     )
-    if not (OUTPUT / "test_summary.json").is_file():
+    if not (output / "test_summary.json").is_file():
+        print(f"Training {TREATMENT} | {condition}", flush=True)
         steps = baseline.SPLIT_SIZES["train"] // baseline.BASE_CFG["batch_size"]
         runs = {}
         for seed in baseline.SEEDS:
             external = ExternalSignalTraining(train_images, steps, seed)
-            runs[seed] = baseline.train_seed(seed, csv_path, coco, output_root=OUTPUT,
+            runs[seed] = baseline.train_seed(seed, csv_path, coco, output_root=output,
+                                             depth_source=source, kpt_order=order,
                                              model_options=MODEL_OPTIONS, external_signal=external)
             del external
-        baseline.finalize(runs, csv_path, coco, output_root=OUTPUT, reference=reference,
+        baseline.finalize(runs, csv_path, coco, output_root=output, reference=reference,
                           reference_hash=reference_hash, model_options=MODEL_OPTIONS)
-    lock = baseline.read_json(OUTPUT / "selection_lock.json")
+    else:
+        print(f"Reusing completed {TREATMENT} | {condition}", flush=True)
+    lock = baseline.read_json(output / "selection_lock.json")
     if lock["imported_reference_lock_sha256"] != reference_hash:
         raise ValueError("Saved signal experiment uses a different validation reference")
-    results = baseline.checked_test_results(OUTPUT, CONDITION, lock)
+    results = baseline.checked_test_results(output, condition, lock)
     final = {CONTROL: control, TREATMENT: results}
-    aux.write_comparison({name: {CONDITION: group} for name, group in final.items()},
-                         reference_hash, output=OUTPUT, control=CONTROL, control_revision=CONTROL_REVISION,
-                         delta_label="imvisible_minus_final_only")
-    baseline.write_json(OUTPUT / "signal_comparison.json", {
-        "final": signal_report(final), "imvisible": signal_report(external_tests(test_images)),
-    })
+    if not (output / "signal_comparison.json").is_file():
+        baseline.write_json(output / "signal_comparison.json", {
+            "final": signal_report(final), "imvisible": signal_report(external_tests(test_images, condition, output)),
+        })
+    return results
 
 
 def main():
@@ -216,17 +223,28 @@ def main():
     if not default.is_dir():
         default = baseline.ROOT.parent / "SparseCompletion_data"
     parser.add_argument("--data-root", type=Path, default=default)
+    parser.add_argument("--profile", choices=(TREATMENT, "all"), default="all",
+                        help="Select the reviewed Red/Green profile (default: all available profiles)")
+    parser.add_argument("--condition", nargs="+", action="extend", type=str.lower,
+                        choices=(*baseline.CONDITIONS, "all"), help="Select conditions (default: all four)")
     parser.add_argument("--verify", action="store_true", help="Verify data and controls without training")
     args = parser.parse_args()
+    choices = set(args.condition or ("all",))
+    if "all" in choices and len(choices) != 1:
+        parser.error("Use --condition all on its own or list individual conditions")
+    conditions = tuple(c for c in baseline.CONDITIONS if "all" in choices or c in choices)
     data_root = args.data_root.resolve()
     rows, coco, dataset = baseline.final_inputs(data_root)
-    _, reference, reference_hash = baseline.saved_baseline(dataset)
-    control, control_hash = controls(dataset, reference_hash, (CONDITION,))
+    teacher_rows, _, reference, reference_hash, teacher_hash = aux.imported_results(
+        rows, dataset, use_pseudo=any(c.startswith("pseudo/") for c in conditions))
+    control, control_hash = controls(dataset, reference_hash)
     train_images, test_images, identity = external_inputs(data_root, rows)
     if args.verify:
         print(json.dumps(dict(dataset=dataset, external=identity, reference_sha256=reference_hash,
-                              control_sha256=control_hash[CONDITION], seeds=baseline.SEEDS,
-                              epochs=baseline.EPOCHS, precision="FP32", condition=CONDITION,
+                              control_sha256={c: control_hash[c] for c in conditions}, seeds=baseline.SEEDS,
+                              epochs=baseline.EPOCHS, precision="FP32", conditions=conditions,
+                              profile=TREATMENT, new_runs=len(conditions) * len(baseline.SEEDS),
+                              teacher_coverage_sha256=teacher_hash,
                               self_batch=baseline.BASE_CFG["batch_size"], external_per_class=EXTERNAL_PER_CLASS,
                               external_weight=EXTERNAL_WEIGHT, cuda_available=torch.cuda.is_available()),
                          indent=2))
@@ -238,8 +256,25 @@ def main():
     torch.backends.cudnn.allow_tf32 = False
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with FileLock(str(OUTPUT / "run.lock"), timeout=0):
-        run(rows, coco, dataset, train_images, test_images, identity, reference, reference_hash,
-            control[CONDITION], control_hash[CONDITION])
+        completed = {}
+        for condition in baseline.CONDITIONS:
+            folder = OUTPUT / condition.replace("/", "_")
+            if not (folder / "signal_comparison.json").is_file():
+                continue
+            lock = baseline.read_json(folder / "selection_lock.json")
+            protocol = baseline.read_json(folder / "protocol.json")
+            if (lock["imported_reference_lock_sha256"] != reference_hash or protocol["dataset"] != dataset
+                    or protocol["control_test_sha256"] != control_hash[condition] or protocol["external"] != identity):
+                raise ValueError(f"Saved {condition} uses a different comparison protocol")
+            completed[condition] = baseline.checked_test_results(folder, condition, lock)
+        for condition in conditions:
+            pseudo = condition.startswith("pseudo/")
+            completed[condition] = run(condition, teacher_rows if pseudo else rows, coco, dataset,
+                                       train_images, test_images, identity, reference, reference_hash,
+                                       control[condition], control_hash[condition], teacher_hash if pseudo else None)
+            aux.write_comparison({CONTROL: {c: control[c] for c in completed}, TREATMENT: completed},
+                                 reference_hash, output=OUTPUT, control=CONTROL, control_revision=CONTROL_REVISION,
+                                 delta_label="imvisible_minus_final_only")
 
 
 if __name__ == "__main__":
