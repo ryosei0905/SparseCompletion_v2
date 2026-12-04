@@ -18,10 +18,10 @@ CONTROL_REVISION = "54919340f412ca3819c0f4dc288de0391ea6fec1"
 MODEL_OPTIONS = aux.VARIANTS["main-only"]
 
 
-def controls(dataset, lock_hash):
+def controls(dataset, lock_hash, conditions=baseline.CONDITIONS):
     results = {}
     test_hashes = {}
-    for condition in baseline.CONDITIONS:
+    for condition in conditions:
         folder = aux.OUTPUT / "main-only" / condition.replace("/", "_")
         protocol = baseline.read_json(folder / "protocol.json")
         source, order = condition.split("/")

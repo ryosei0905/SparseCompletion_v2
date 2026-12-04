@@ -43,7 +43,7 @@ def run_name(cfg):
     return f"v3_{cfg['depth_source']}_{cfg['kpt_order']}_{cfg['encoder_name']}_{cfg['depth_loss_name']}"
 
 
-def train(cfg, *, resume=None, epoch_hook=None):
+def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     assert cfg["depth_source"] in ("gt", "pseudo")
     name = run_name(cfg)
     device = cfg["device"]
@@ -93,7 +93,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
     log_w = csv.writer(log_f)
     if not start:
         log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"]
+                       + (["external_light"] if external_signal is not None else []))
 
     history = []
     metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
@@ -107,7 +108,10 @@ def train(cfg, *, resume=None, epoch_hook=None):
             augmentation.epoch.fill_(epoch)
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
+        extra_batches = external_signal.batches(epoch) if external_signal is not None and use_det else None
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
+        if external_signal is not None:
+            agg["external_light"] = 0.0
         n = 0
         for batch in dl:
             for k in batch:
@@ -134,9 +138,18 @@ def train(cfg, *, resume=None, epoch_hook=None):
             opt.zero_grad(set_to_none=True)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite training loss')
             loss.backward()
+            total = loss.item()
+            if extra_batches is not None:
+                # Release the self-data graph before the extra encoder pass.
+                extra = external_signal.loss(model, next(extra_batches), device)
+                if not torch.isfinite(extra):
+                    raise FloatingPointError("Nonfinite external signal loss")
+                extra.backward()
+                agg["external_light"] += extra.item()
+                total += extra.item()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0,error_if_nonfinite=True)
             opt.step(); sched.step()
-            agg["total"] += loss.item(); n += 1
+            agg["total"] += total; n += 1
             if cfg.get("max_steps") and n >= cfg["max_steps"]:
                 break
 
@@ -154,7 +167,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
         log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"] if has_bbox else None,
                         row["iou"] if has_bbox else None, row["kpt"], row["light"],
                         row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
-                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)])
+                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)]
+                       + ([row["external_light"]] if external_signal is not None else []))
         log_f.flush()
         if epoch_hook is not None:
             epoch_hook(epoch + 1, model, opt, sched, val, row, sec)

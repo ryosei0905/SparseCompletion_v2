@@ -1,5 +1,7 @@
 # Zebra-Crossing Multi-Task Network: v3 Experiment Summary
 
+このブランチでは、目視済みImVisibleのRed・Greenを信号学習に追加した効果を検証します。[実験条件・起動方法](SIGNAL_IMVISIBLE_JA.md)
+
 このブランチでは、bbox・高さの両方を外した構成でデータ拡張を比較します。[実験条件・起動方法](AUGMENTATION_JA.md)
 
 このブランチは補助タスクの必要性を検証します。移入元と同じ学習・評価条件で、bboxとカメラ高さの有無を比較します。[実験条件・起動方法](AUX_ABLATION_JA.md)

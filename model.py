@@ -124,6 +124,11 @@ class MultiTaskNet(nn.Module):
         if not predict_bbox:
             del self.bbox_head
 
+    def forward_light(self, x):
+        """Reuse the inference signal path without computing geometry or depth outputs."""
+        f5 = self.encoder(x)[-1]
+        return self.light_head(self.head_feat(self.gap(f5).flatten(1)))
+
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
         feats = self.encoder(x)                # list 5 feature multi-skala

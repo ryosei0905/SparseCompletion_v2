@@ -109,7 +109,7 @@ def select(history, reference):
 
 
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
-               model_options=None, augmentation_profile=None):
+               model_options=None, augmentation_profile=None, external_signal=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -150,7 +150,7 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
               f"2-5m {validation[METRICS[1]]:.3f} m | macro F1 {validation[METRICS[2]]:.4f}", flush=True)
 
     if len(history) < EPOCHS:
-        train(cfg, resume=state, epoch_hook=save_epoch)
+        train(cfg, resume=state, epoch_hook=save_epoch, external_signal=external_signal)
     write_json(folder / "validation.json", history)
     return history, weights, run_name(cfg)
 

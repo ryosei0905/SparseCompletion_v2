@@ -1,0 +1,246 @@
+"""Add reviewed ImVisible Red and Green solely to the GT/raw signal loss."""
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import random
+from statistics import mean
+
+from filelock import FileLock
+import numpy as np
+from PIL import Image
+import torch
+from torch import nn
+from torch.nn import functional as F
+from torch.utils.data import DataLoader, Dataset
+
+import aux_ablation as aux
+import final_baseline as baseline
+from augmentation_v1 import CONTROL_REVISION, MODEL_OPTIONS, controls
+from dataset import IMG_SIZE, LIGHT_MAP
+from evaluate_v3 import signal_metrics
+from model import MultiTaskNet
+
+
+OUTPUT = baseline.ROOT / ".local/signal_imvisible_v1"
+CONDITION = "gt/raw"
+CONTROL = "final-only"
+TREATMENT = "imvisible-red-green"
+DATASET_ID = "reviewed_imvisible_2026-11-19_v1"
+EXTERNAL_PER_CLASS = 8
+EXTERNAL_WEIGHT = 0.5
+TRAIN_COUNTS = {"Red": 853, "Green": 1332}
+TEST_COUNTS = {"No-Light": 420, "Red": 244, "Green": 380}
+
+
+class SignalImages(Dataset):
+    def __init__(self, records, image_dir):
+        self.records = records
+        self.image_dir = image_dir
+
+    def __len__(self):
+        return len(self.records)
+
+    def __getitem__(self, i):
+        record = self.records[i]
+        with Image.open(self.image_dir / record["file"]) as source:
+            image = np.asarray(source.convert("RGB"), dtype=np.float32) / 255.0
+        return torch.from_numpy(image).permute(2, 0, 1), LIGHT_MAP[record["light"]]
+
+
+def external_inputs(data_root, final_rows):
+    manifest = data_root / "annotations/imvisible_reviewed/records.json"
+    data = baseline.read_json(manifest)
+    if data["dataset_id"] != DATASET_ID:
+        raise ValueError("The reviewed ImVisible version differs")
+    image_dir = data_root / "shared_data" / DATASET_ID / "images"
+    train, test = [], []
+    sessions, pixels, files = {}, {}, set()
+    final_pixels = {row["pixel_sha256"] for row in final_rows}
+    for record in data["records"]:
+        name, split, key = record["file"], record["split"], record["pixel_sha256"]
+        if (Path(name).name != name or name in files or key in final_pixels
+                or sessions.setdefault(record["session"], split) != split
+                or pixels.setdefault(key, split) != split):
+            raise ValueError(f"Repeated name or cross-split image/session: {name}")
+        files.add(name)
+        if split == "train" and record["light"] in TRAIN_COUNTS:
+            train.append(record)
+        elif split == "test":
+            test.append(record)
+
+    for group, counts in ((train, TRAIN_COUNTS), (test, TEST_COUNTS)):
+        if Counter(r["light"] for r in group) != counts:
+            raise ValueError(f"Unexpected ImVisible class counts. Expected {counts}")
+        for record in group:
+            path = image_dir / record["file"]
+            if baseline.digest(path) != record["file_sha256"]:
+                raise ValueError(f"ImVisible file changed: {path}")
+            with Image.open(path) as source:
+                if source.size != IMG_SIZE[::-1]:
+                    raise ValueError(f"ImVisible image must already match the model input size: {path}")
+    identity = dict(dataset_id=DATASET_ID, manifest_sha256=baseline.digest(manifest),
+                    eligible_train=TRAIN_COUNTS, test=TEST_COUNTS)
+    return SignalImages(train, image_dir), SignalImages(test, image_dir), identity
+
+
+class BalancedSignalBatches:
+    def __init__(self, dataset, steps, seed):
+        self.steps = steps
+        self.seed = seed
+        self.epoch = 0
+        self.indices = {label: [i for i, row in enumerate(dataset.records) if row["light"] == label]
+                        for label in TRAIN_COUNTS}
+
+    def __iter__(self):
+        rng = random.Random(self.seed * 1000 + self.epoch)
+        for _ in range(self.steps):
+            # Distinct frames within each class in a batch, with reuse across updates.
+            yield [i for label in self.indices for i in rng.sample(self.indices[label], EXTERNAL_PER_CLASS)]
+
+    def __len__(self):
+        return self.steps
+
+
+class ExternalSignalTraining:
+    def __init__(self, dataset, steps, seed):
+        self.sampler = BalancedSignalBatches(dataset, steps, seed)
+        self.loader = DataLoader(dataset, batch_sampler=self.sampler, num_workers=2,
+                                 persistent_workers=True, generator=torch.Generator().manual_seed(seed))
+
+    def batches(self, epoch):
+        self.sampler.epoch = epoch
+        return iter(self.loader)
+
+    def loss(self, model, batch, device):
+        rgb, labels = (tensor.to(device) for tensor in batch)
+        normalizers = [layer for layer in model.encoder.modules()
+                       if isinstance(layer, nn.modules.batchnorm._BatchNorm) and layer.training]
+        for layer in normalizers:
+            layer.eval()
+        try:
+            # Keep subsequent self-data stochastic layers on the same RNG sequence.
+            devices = [rgb.device.index] if rgb.is_cuda else []
+            with torch.random.fork_rng(devices=devices):
+                logits = model.forward_light(rgb)
+        finally:
+            for layer in normalizers:
+                layer.train()
+        return EXTERNAL_WEIGHT * F.cross_entropy(logits, labels)
+
+
+@torch.inference_mode()
+def evaluate_signal(model, loader, device):
+    matrix = torch.zeros((3, 3), dtype=torch.long)
+    for images, truth in loader:
+        predicted = model.forward_light(images.to(device)).argmax(dim=1).cpu()
+        matrix += torch.bincount(3 * truth + predicted, minlength=9).reshape(3, 3)
+    return signal_metrics(matrix)
+
+
+def external_tests(dataset):
+    loader = DataLoader(dataset, batch_size=8, num_workers=2, persistent_workers=True)
+    device = baseline.BASE_CFG["device"]
+    reports = {}
+    for name, folder in ((CONTROL, aux.OUTPUT / "main-only/gt_raw"), (TREATMENT, OUTPUT)):
+        lock = baseline.read_json(folder / "selection_lock.json")
+        model = MultiTaskNet(encoder_name=baseline.BASE_CFG["encoder_name"], pretrained=False,
+                             max_objects=baseline.BASE_CFG["max_objects"], **MODEL_OPTIONS).to(device).eval()
+        reports[name] = []
+        for seed in baseline.SEEDS:
+            entry = lock["selected"][str(seed)]
+            model.load_state_dict(torch.load(folder / entry["evaluation_weights"],
+                                             map_location=device, weights_only=True))
+            reports[name].append(dict(seed=seed, selected_epoch=entry["epoch"],
+                                      **evaluate_signal(model, loader, device)))
+    rows = [{"model": name, **row} for name, group in reports.items() for row in group]
+    (OUTPUT / "external_test_results.csv").write_bytes(baseline.csv_data(rows))
+    return reports
+
+
+def signal_report(reports):
+    groups = {}
+    for name, rows in reports.items():
+        records = []
+        for row in rows:
+            cm = json.loads(row["light_cm"]) if isinstance(row["light_cm"], str) else row["light_cm"]
+            record = {key: float(value) for key, value in row.items()
+                      if key in ("light_macro_f1", "light_acc", "light_bal_acc")
+                      or (key.startswith("light_") and key.endswith(("_precision", "_recall", "_f1")))}
+            record.update(seed=int(row["seed"]), selected_epoch=int(row["selected_epoch"]), confusion_matrix=cm,
+                          red_as_green=cm[LIGHT_MAP["Red"]][LIGHT_MAP["Green"]],
+                          no_light_as_green=cm[LIGHT_MAP["No-Light"]][LIGHT_MAP["Green"]])
+            records.append(record)
+        groups[name] = {"per_seed": records, "mean": {
+            key: mean(row[key] for row in records) for key in records[0]
+            if key not in ("seed", "selected_epoch", "confusion_matrix")}}
+    return groups
+
+
+def run(rows, coco, dataset, train_images, test_images, identity, reference, reference_hash, control, control_hash):
+    csv_path = baseline.prepare_run(
+        OUTPUT, rows, dataset, extra_sources=("signal_imvisible.py", "augmentation.py",
+                                              "augmentation_v1.py", "aux_ablation.py"),
+        depth_source="gt", kpt_order="raw", model_options=MODEL_OPTIONS, augmentation_profile=None,
+        control_commit=CONTROL_REVISION, control_test_sha256=control_hash, external=identity,
+        external_weight=EXTERNAL_WEIGHT, external_per_class=EXTERNAL_PER_CLASS,
+        reference_lock_sha256=reference_hash,
+    )
+    if not (OUTPUT / "test_summary.json").is_file():
+        steps = baseline.SPLIT_SIZES["train"] // baseline.BASE_CFG["batch_size"]
+        runs = {}
+        for seed in baseline.SEEDS:
+            external = ExternalSignalTraining(train_images, steps, seed)
+            runs[seed] = baseline.train_seed(seed, csv_path, coco, output_root=OUTPUT,
+                                             model_options=MODEL_OPTIONS, external_signal=external)
+            del external
+        baseline.finalize(runs, csv_path, coco, output_root=OUTPUT, reference=reference,
+                          reference_hash=reference_hash, model_options=MODEL_OPTIONS)
+    lock = baseline.read_json(OUTPUT / "selection_lock.json")
+    if lock["imported_reference_lock_sha256"] != reference_hash:
+        raise ValueError("Saved signal experiment uses a different validation reference")
+    results = baseline.checked_test_results(OUTPUT, CONDITION, lock)
+    final = {CONTROL: control, TREATMENT: results}
+    aux.write_comparison({name: {CONDITION: group} for name, group in final.items()},
+                         reference_hash, output=OUTPUT, control=CONTROL, control_revision=CONTROL_REVISION,
+                         delta_label="imvisible_minus_final_only")
+    baseline.write_json(OUTPUT / "signal_comparison.json", {
+        "final": signal_report(final), "imvisible": signal_report(external_tests(test_images)),
+    })
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    default = baseline.ROOT / "data"
+    if not default.is_dir():
+        default = baseline.ROOT.parent / "SparseCompletion_data"
+    parser.add_argument("--data-root", type=Path, default=default)
+    parser.add_argument("--verify", action="store_true", help="Verify data and controls without training")
+    args = parser.parse_args()
+    data_root = args.data_root.resolve()
+    rows, coco, dataset = baseline.final_inputs(data_root)
+    _, reference, reference_hash = baseline.saved_baseline(dataset)
+    control, control_hash = controls(dataset, reference_hash, (CONDITION,))
+    train_images, test_images, identity = external_inputs(data_root, rows)
+    if args.verify:
+        print(json.dumps(dict(dataset=dataset, external=identity, reference_sha256=reference_hash,
+                              control_sha256=control_hash[CONDITION], seeds=baseline.SEEDS,
+                              epochs=baseline.EPOCHS, precision="FP32", condition=CONDITION,
+                              self_batch=baseline.BASE_CFG["batch_size"], external_per_class=EXTERNAL_PER_CLASS,
+                              external_weight=EXTERNAL_WEIGHT, cuda_available=torch.cuda.is_available()),
+                         indent=2))
+        return
+    if not torch.cuda.is_available():
+        parser.error("CUDA is required for training")
+    torch.set_float32_matmul_precision("highest")
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(OUTPUT / "run.lock"), timeout=0):
+        run(rows, coco, dataset, train_images, test_images, identity, reference, reference_hash,
+            control[CONDITION], control_hash[CONDITION])
+
+
+if __name__ == "__main__":
+    main()
