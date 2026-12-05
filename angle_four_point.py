@@ -102,29 +102,29 @@ def control_diagnostics(output, rows, coco, dataset, archive, original, referenc
     return baseline.read_rows(results_path)
 
 
-def report_comparison(output, condition, results, reference_hash):
+def report_comparison(output, condition, results, reference_hash, *, metrics=METRICS):
     control = {row["seed"]: row for row in results[CONTROL]}
     paired, models = [], {}
     for profile, records in results.items():
-        by_metric = {key: [] for key in METRICS}
+        by_metric = {key: [] for key in metrics}
         for row in records:
             entry = dict(condition=condition, profile=profile, seed=row["seed"], selected_epoch=row["selected_epoch"],
                          control_epoch=control[row["seed"]]["selected_epoch"])
-            for metric in METRICS:
-                value, prior = row[metric], control[row["seed"]][metric]
+            for metric in metrics:
+                value, prior = row.get(metric), control[row["seed"]].get(metric)
                 effect = float(value) - float(prior) if value and prior else None
                 entry[metric] = float(value) if value else None
                 entry[f"delta_{metric}"] = effect
-                if effect is not None:
-                    by_metric[metric].append((float(value), effect))
+                by_metric[metric].append((entry[metric], effect))
             paired.append(entry)
         models[profile] = {
             "selected_epochs": {row["seed"]: int(row["selected_epoch"]) for row in records},
-            "mean": {key: mean(value for value, _ in values) for key, values in by_metric.items() if values},
-            "paired_delta_mean": {key: mean(delta for _, delta in values)
-                                  for key, values in by_metric.items() if values},
-            "paired_delta_sd": {key: stdev(delta for _, delta in values)
-                                for key, values in by_metric.items() if len(values) > 1},
+            "mean": {key: mean(value for value, _ in values) for key, values in by_metric.items()
+                     if all(value is not None for value, _ in values)},
+            "paired_delta_mean": {key: mean(delta for _, delta in values) for key, values in by_metric.items()
+                                  if all(delta is not None for _, delta in values)},
+            "paired_delta_sd": {key: stdev(delta for _, delta in values) for key, values in by_metric.items()
+                                if len(values) > 1 and all(delta is not None for _, delta in values)},
         }
     (output / "comparison.csv").write_bytes(baseline.csv_data(paired))
     baseline.write_json(output / "comparison.json", dict(

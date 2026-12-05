@@ -1,6 +1,6 @@
 # Zebra-Crossing Multi-Task Network: v3 Experiment Summary
 
-このブランチは、移入元の4点出力を維持して中点座標と中点角度の補助損失を比較します。[実験条件・起動方法](ANGLE_FOUR_POINT_JA.md)
+このブランチでは、横断歩道の4点回帰を外し、2中点出力・直接角度出力・両方を比較します。[実験条件・起動方法](ANGLE_NATIVE_JA.md)
 
 最新版データで移入元の4条件（GT/pseudo × raw/canonical）を比較します。完了済みの `GT/raw` を再利用し、追加3条件を各100エポック・3 seed・FP32で実行できます。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
 

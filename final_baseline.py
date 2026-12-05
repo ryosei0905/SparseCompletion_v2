@@ -97,19 +97,25 @@ def final_inputs(data_root):
     return rows, coco, {"dataset_id": DATASET_ID, **hashes, "counts": counts}
 
 
-def score(metrics, reference):
+def selection_metrics(geometry_representation):
+    if geometry_representation == "angle":
+        return ("direct_angle_mae_deg", *METRICS[1:])
+    return METRICS
+
+
+def score(metrics, reference, metric_keys=METRICS):
     """Mean relative change, oriented so an improvement is positive in every task."""
-    return mean((metrics[k] - reference[k]) / reference[k] * (1 if k == "light_macro_f1" else -1)
-                for k in METRICS)
+    return mean((metrics[key] - reference[ref]) / reference[ref] * (1 if ref == "light_macro_f1" else -1)
+                for key, ref in zip(metric_keys, METRICS))
 
 
-def select(history, reference):
+def select(history, reference, metric_keys=METRICS):
     return max((row for row in history if 6 <= row["epoch"] <= EPOCHS),
-               key=lambda row: (score(row, reference), -row["epoch"]))
+               key=lambda row: (score(row, reference, metric_keys), -row["epoch"]))
 
 
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
-               geometry_weights=None):
+               geometry_weights=None, geometry_representation="four-point"):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -124,6 +130,9 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
            "log_dir": str(folder)}
     if geometry_weights is not None:
         cfg["geometry_weights"] = geometry_weights
+    if geometry_representation != "four-point":
+        cfg["geometry_representation"] = geometry_representation
+    metric_keys = selection_metrics(geometry_representation)
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -134,7 +143,7 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
             logs.write_bytes(csv_data(rows))
 
     def save_epoch(epoch, model, optimizer, scheduler, validation, losses, seconds):
-        if not all(isfinite(validation[k]) for k in METRICS):
+        if not all(validation[k] is not None and isfinite(validation[k]) for k in metric_keys):
             raise ValueError(f"Nonfinite validation metric at seed {seed}, epoch {epoch}")
         weights_path = weights / f"epoch_{epoch:03d}.pt"
         row = {"epoch": epoch, "validation": validation, "losses": losses, "seconds": seconds}
@@ -144,7 +153,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
                           "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
                           "rng": torch.get_rng_state(), "cuda_rng": torch.cuda.get_rng_state_all()})
         write_json(folder / "validation.json", history)
-        print(f"seed {seed} | {epoch}/{EPOCHS} | 2pt {validation[METRICS[0]]:.3f} deg | "
+        angle_label = "direct" if geometry_representation == "angle" else "2pt"
+        print(f"seed {seed} | {epoch}/{EPOCHS} | {angle_label} {validation[metric_keys[0]]:.3f} deg | "
               f"2-5m {validation[METRICS[1]]:.3f} m | macro F1 {validation[METRICS[2]]:.4f}", flush=True)
 
     if len(history) < EPOCHS:
@@ -154,24 +164,28 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
 
 
 def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None,
-             geometry_breakdown=False):
+             geometry_breakdown=False, geometry_representation="four-point"):
     output_root = output_root or RESULTS
+    metric_keys = selection_metrics(geometry_representation)
     if reference is None:
-        reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
+        reference = {ref: mean(history[-1]["validation"][key] for history, _, _ in runs.values())
+                     for ref, key in zip(METRICS, metric_keys)}
     if not all(isfinite(v) and v > 0 for v in reference.values()):
         raise ValueError(f"Invalid epoch-100 reference: {reference}")
     lock = {"reference_epoch": EPOCHS, "eligible_epochs": [6, EPOCHS],
             "reference_validation_mean": reference, "selected": {}}
     if reference_hash is not None:
         lock["imported_reference_lock_sha256"] = reference_hash
+    if geometry_representation != "four-point":
+        lock["selection_angle_metric"] = metric_keys[0]
     for seed, (history, weights, name) in runs.items():
-        row = select([{"epoch": r["epoch"], **r["validation"]} for r in history], reference)
+        row = select([{"epoch": r["epoch"], **r["validation"]} for r in history], reference, metric_keys)
         checkpoint = weights / f"epoch_{row['epoch']:03d}.pt"
         # Preserve the imported checkpoint naming convention for evaluate_ckpt.
         selected = weights.parent / f"{name}_last.pt"
         lock["selected"][str(seed)] = {
-            "epoch": row["epoch"], "relative_improvement_mean": score(row, reference),
-            "validation": {key: row[key] for key in METRICS},
+            "epoch": row["epoch"], "relative_improvement_mean": score(row, reference, metric_keys),
+            "validation": {key: row[key] for key in metric_keys},
             "epoch_weights": str(checkpoint.relative_to(output_root)), "sha256": digest(checkpoint),
             "evaluation_weights": str(selected.relative_to(output_root)),
         }
@@ -191,12 +205,13 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
             temporary.write_bytes(checkpoint.read_bytes())
             temporary.replace(selected)
         result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True,
-                               geometry_breakdown=geometry_breakdown)
+                               geometry_breakdown=geometry_breakdown, geometry_representation=geometry_representation)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
                  "point_angle_nonshort_mae_deg", "light_acc", "kpt_px_canon", "objectness_f1",
-                 "mean_iou", "height_mae_cm") or key.endswith(("_precision", "_recall", "_f1")))]
+                 "mean_iou", "height_mae_cm", "direct_angle_mae_deg", "direct_angle_nonshort_mae_deg",
+                 "midpoint_mae_px") or key.endswith(("_precision", "_recall", "_f1")))]
     write_json(output_root / "test_summary.json", {
         "dataset_id": DATASET_ID, "seeds": list(SEEDS), "test_images": SPLIT_SIZES["test"],
         "selected_epochs": {seed: entry["epoch"] for seed, entry in lock["selected"].items()},

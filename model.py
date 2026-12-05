@@ -88,7 +88,7 @@ class UpBlock(nn.Module):
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0
+                    min_depth=1e-3, max_depth=20.0, geometry_representation="four-point"
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -118,6 +118,17 @@ class MultiTaskNet(nn.Module):
         self.kpt_head    = nn.Linear(256, M * K * 2)    # x,y per keypoint per slot
         self.light_head  = nn.Linear(256, n_light)      # per gambar
         self.height_head = nn.Linear(256, 1)            # log(height_cm)
+        if geometry_representation not in ("four-point", "midpoint", "angle", "midpoint-angle"):
+            raise ValueError(f"Unknown geometry representation: {geometry_representation}")
+        if geometry_representation != "four-point":
+            del self.kpt_head
+            # Keep both heads' initial draws aligned across native representations.
+            self.midpoint_head = nn.Linear(256, M * 4)
+            self.angle_head = nn.Linear(256, M * 2)
+            if "midpoint" not in geometry_representation:
+                del self.midpoint_head
+            if "angle" not in geometry_representation:
+                del self.angle_head
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
@@ -142,7 +153,6 @@ class MultiTaskNet(nn.Module):
 
         bbox        = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)    # [B,M,4]
         obj         = self.obj_head(g).view(B, M)                       # [B,M] logit
-        kpt_reg     = torch.sigmoid(self.kpt_head(g)).view(B, M, K, 2)  # [B,M,K,2]
         light       = self.light_head(g)                                # [B,n_light]
         log_height  = self.height_head(g)                               # [B,1]
 
@@ -150,10 +160,14 @@ class MultiTaskNet(nn.Module):
             "depth": depth, 
             "bbox": bbox, 
             "objectness": obj,
-            "keypoints_reg": kpt_reg, 
-            "light": light,
-            "log_height": log_height,
         }
+        if hasattr(self, "kpt_head"):
+            out["keypoints_reg"] = torch.sigmoid(self.kpt_head(g)).view(B, M, K, 2)
+        out.update(light=light, log_height=log_height)
+        if hasattr(self, "midpoint_head"):
+            out["midpoints_reg"] = torch.sigmoid(self.midpoint_head(g)).view(B, M, 2, 2)
+        if hasattr(self, "angle_head"):
+            out["angle_vector"] = self.angle_head(g).view(B, M, 2)
 
         # for pred_key in out.keys(): 
         #     print(f"{pred_key} : {out[pred_key].min()} {out[pred_key].max()} {out[pred_key].mean()}")
@@ -161,8 +175,10 @@ class MultiTaskNet(nn.Module):
         # ----- jalur geometry (opsional) -----
         # saat deployment height tak diketahui -> pakai height prediksi model
         if use_geometry:
+            if "keypoints_reg" not in out:
+                raise ValueError("The depth-and-height geometry path requires the four-point head")
             h_use = height_cm if height_cm is not None else torch.exp(log_height)
-            out["keypoints_geo"] = self._geometry_keypoints(kpt_reg, depth, h_use)
+            out["keypoints_geo"] = self._geometry_keypoints(out["keypoints_reg"], depth, h_use)
 
         return out
 
@@ -202,4 +218,3 @@ if __name__ == '__main__':
     
     for pred_key in pred.keys(): 
         print(f"{pred_key} : {pred[pred_key].shape}")
-    

@@ -41,3 +41,23 @@ def geometry_losses(predicted, targets, object_mask, weights):
         error = 1.0 - (pred_direction * gt_direction).sum(-1).clamp(-1.0, 1.0)
         losses["angle"] = error.sum() / max(error.numel(), 1)
     return losses
+
+
+def native_geometry_losses(outputs, targets, object_mask):
+    """Supervise independent midpoint coordinates and/or a doubled-angle vector."""
+    valid = (object_mask > 0.5) & (targets[..., 2] > 0.5).all(-1)
+    valid &= torch.isfinite(targets[..., :2]).all(dim=(-1, -2))
+    target_mid = midpoints(targets[valid][..., :2])
+    losses = {}
+    if "midpoints_reg" in outputs:
+        error = (outputs["midpoints_reg"][valid] - target_mid).abs()
+        losses["midpoint"] = error.sum() / max(error.numel(), 1)
+    if "angle_vector" in outputs:
+        height, width = IMG_SIZE
+        line = (target_mid[:, 1] - target_mid[:, 0]) * target_mid.new_tensor((width, -height))
+        defined = line.norm(dim=-1) > 1e-6
+        target = doubled_direction(line[defined], minimum_length=1e-6)
+        predicted = F.normalize(outputs["angle_vector"][valid][defined], dim=-1, eps=0.01)
+        error = 1.0 - (predicted * target).sum(-1).clamp(-1.0, 1.0)
+        losses["angle"] = error.sum() / max(error.numel(), 1)
+    return losses

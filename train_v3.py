@@ -30,7 +30,7 @@ from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
 from model import MultiTaskNet
-from geometry_supervision import geometry_losses, to_raw_order
+from geometry_supervision import geometry_losses, native_geometry_losses, to_raw_order
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
@@ -49,6 +49,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
     geometry_weights = cfg.get("geometry_weights", {})
+    geometry_mode = cfg.get("geometry_representation", "four-point")
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
@@ -69,7 +70,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
 
     torch.manual_seed(cfg["seed"])
     model = MultiTaskNet(encoder_name=cfg["encoder_name"], pretrained=cfg["pretrained"] and resume is None,
-                         max_objects=cfg["max_objects"]).to(device)
+                         max_objects=cfg["max_objects"], geometry_representation=geometry_mode).to(device)
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
@@ -128,11 +129,14 @@ def train(cfg, *, resume=None, epoch_hook=None):
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
                 if geometry_weights:
-                    points = out["keypoints_reg"]
-                    if "raw_order" in batch:
-                        points = to_raw_order(points, batch["raw_order"])
                     targets = batch.get("raw_keypoints", batch["keypoints"])
-                    extra = geometry_losses(points, targets, batch["obj_mask"], geometry_weights)
+                    if geometry_mode == "four-point":
+                        points = out["keypoints_reg"]
+                        if "raw_order" in batch:
+                            points = to_raw_order(points, batch["raw_order"])
+                        extra = geometry_losses(points, targets, batch["obj_mask"], geometry_weights)
+                    else:
+                        extra = native_geometry_losses(out, targets, batch["obj_mask"])
                     for key, term in extra.items():
                         loss = loss + geometry_weights[key] * term
                         agg[f"geometry_{key}"] += term.item()
@@ -152,12 +156,16 @@ def train(cfg, *, resume=None, epoch_hook=None):
                              final_breakdown=epoch_hook is not None)
         sec = time.time() - t0
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
-              + (f" kpt {row['kpt']:.4f} iou {row['iou']:.3f}" if use_det else "")
+              + (f" kpt {row['kpt']:.4f}" if use_det and geometry_mode == "four-point" else "")
+              + (f" iou {row['iou']:.3f}" if use_det else "")
               + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f} IoU {val['mean_iou']:.3f}"
-              f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f} | {sec:.0f}s", flush=True)
-        log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"], row["iou"], row["kpt"],
+              + (f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f}"
+                 if geometry_mode == "four-point" else "")
+              + f" | {sec:.0f}s", flush=True)
+        log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"], row["iou"],
+                        row["kpt"] if geometry_mode == "four-point" else None,
                         row["light"], row["height"], opt.param_groups[0]["lr"], int(use_det)]
-                       + [val[k] for k in VAL_KEYS] + [round(sec, 1)]
+                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)]
                        + [row[f"geometry_{key}"] for key in geometry_weights])
         log_f.flush()
         if epoch_hook is not None:
