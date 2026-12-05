@@ -108,7 +108,8 @@ def select(history, reference):
                key=lambda row: (score(row, reference), -row["epoch"]))
 
 
-def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw"):
+def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
+               geometry_weights=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -121,6 +122,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
     cfg = {**BASE_CFG, "seed": seed, "epochs": EPOCHS, "depth_source": depth_source, "kpt_order": kpt_order,
            "csv_path": str(csv_path), "coco_json": str(coco), "ckpt_dir": str(weights),
            "log_dir": str(folder)}
+    if geometry_weights is not None:
+        cfg["geometry_weights"] = geometry_weights
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -150,7 +153,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
     return history, weights, run_name(cfg)
 
 
-def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None):
+def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None,
+             geometry_breakdown=False):
     output_root = output_root or RESULTS
     if reference is None:
         reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
@@ -186,7 +190,8 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
             temporary = selected.with_suffix(".tmp")
             temporary.write_bytes(checkpoint.read_bytes())
             temporary.replace(selected)
-        result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True)
+        result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True,
+                               geometry_breakdown=geometry_breakdown)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
@@ -312,11 +317,11 @@ def report_comparison(results):
     print(f"Four-condition comparison: {GRID / 'comparison_test_summary.json'}", flush=True)
 
 
-def prepare_run(folder, rows, dataset, **settings):
+def prepare_run(folder, rows, dataset, *, extra_sources=(), **settings):
     folder.mkdir(parents=True, exist_ok=True)
     csv_path = folder / "final_dataset.csv"
     inputs = csv_data(rows)
-    sources = (*MODEL_FILES, "make_teacher_v3.py")
+    sources = (*MODEL_FILES, "make_teacher_v3.py", *extra_sources)
     protocol = dict(dataset=dataset, seeds=list(SEEDS), epochs=EPOCHS, precision="FP32",
                     batch_size=BASE_CFG["batch_size"], effective_csv_sha256=sha256(inputs).hexdigest(),
                     source_sha256={name: digest(ROOT / name) for name in sources},

@@ -30,6 +30,7 @@ from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
 from model import MultiTaskNet
+from geometry_supervision import geometry_losses
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
@@ -47,6 +48,9 @@ def train(cfg, *, resume=None, epoch_hook=None):
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
+    geometry_weights = cfg.get("geometry_weights", {})
+    if geometry_weights and cfg["kpt_order"] != "raw":
+        raise ValueError("Geometry supervision requires the named raw keypoints")
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
@@ -87,7 +91,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
     log_w = csv.writer(log_f)
     if not start:
         log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"]
+                       + [f"geometry_{key}" for key in geometry_weights])
 
     history = []
     metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
@@ -100,6 +105,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
+        agg.update({f"geometry_{key}": 0.0 for key in geometry_weights})
         n = 0
         for batch in dl:
             for k in batch:
@@ -122,6 +128,12 @@ def train(cfg, *, resume=None, epoch_hook=None):
                         + cfg["w_light"] * l_light + cfg["w_height"] * l_h)
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
+                if geometry_weights:
+                    extra = geometry_losses(out["keypoints_reg"], batch["keypoints"], batch["obj_mask"],
+                                            geometry_weights)
+                    for key, term in extra.items():
+                        loss = loss + geometry_weights[key] * term
+                        agg[f"geometry_{key}"] += term.item()
 
             opt.zero_grad(set_to_none=True)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite training loss')
@@ -143,7 +155,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
               f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f} | {sec:.0f}s", flush=True)
         log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"], row["iou"], row["kpt"],
                         row["light"], row["height"], opt.param_groups[0]["lr"], int(use_det)]
-                       + [val[k] for k in VAL_KEYS] + [round(sec, 1)])
+                       + [val[k] for k in VAL_KEYS] + [round(sec, 1)]
+                       + [row[f"geometry_{key}"] for key in geometry_weights])
         log_f.flush()
         if epoch_hook is not None:
             epoch_hook(epoch + 1, model, opt, sched, val, row, sec)
