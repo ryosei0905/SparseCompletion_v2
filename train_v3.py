@@ -30,7 +30,7 @@ from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
 from model import MultiTaskNet
-from geometry_supervision import geometry_losses
+from geometry_supervision import geometry_losses, to_raw_order
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
@@ -49,12 +49,11 @@ def train(cfg, *, resume=None, epoch_hook=None):
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
     geometry_weights = cfg.get("geometry_weights", {})
-    if geometry_weights and cfg["kpt_order"] != "raw":
-        raise ValueError("Geometry supervision requires the named raw keypoints")
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
-    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
+    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
+                               return_raw_order=bool(geometry_weights) and cfg["kpt_order"] == "canonical", **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
                              **ds_kw)
@@ -129,8 +128,11 @@ def train(cfg, *, resume=None, epoch_hook=None):
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
                 if geometry_weights:
-                    extra = geometry_losses(out["keypoints_reg"], batch["keypoints"], batch["obj_mask"],
-                                            geometry_weights)
+                    points = out["keypoints_reg"]
+                    if "raw_order" in batch:
+                        points = to_raw_order(points, batch["raw_order"])
+                    targets = batch.get("raw_keypoints", batch["keypoints"])
+                    extra = geometry_losses(points, targets, batch["obj_mask"], geometry_weights)
                     for key, term in extra.items():
                         loss = loss + geometry_weights[key] * term
                         agg[f"geometry_{key}"] += term.item()

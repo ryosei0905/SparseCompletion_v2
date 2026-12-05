@@ -6,6 +6,10 @@ from torch.nn import functional as F
 from dataset import IMG_SIZE
 
 
+def to_raw_order(points, raw_order):
+    return points.gather(-2, raw_order.unsqueeze(-1).expand_as(points))
+
+
 def midpoints(points):
     """Return end-mid and start-mid, in the same coordinate system as the four points."""
     return torch.stack((points[..., :2, :].mean(-2), points[..., 2:, :].mean(-2)), dim=-2)

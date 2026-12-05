@@ -28,7 +28,7 @@ from model import MultiTaskNet
 from box_ops import cxcywh_to_xyxy, box_iou
 from evaluate import compute_depth_metrics, compute_depth_metrics_zoned, ZONES
 from kpt_order import canonicalize_tensor, CANON_NAMES
-from geometry_supervision import midpoints
+from geometry_supervision import midpoints, to_raw_order
 
 DEPTH_KEYS = ["RMSE", "RMSE_log", "AbsRel", "SqRel", "delta1", "delta2", "delta3"]
 LIGHT_NAMES = ["No-Light", "Green", "Red"]
@@ -58,9 +58,9 @@ def _pairwise_mean(xy):
     return d[:, iu[0], iu[1]].mean(-1)
 
 
-def geometry_metrics(predicted, target):
+def geometry_metrics(predicted, target, named_prediction=None):
     """Measure midpoint errors and angle errors by ground-truth line length in pixels."""
-    pred_mid = midpoints(predicted)
+    pred_mid = midpoints(predicted if named_prediction is None else named_prediction)
     target_mid = midpoints(target)
     offsets = (pred_mid - target_mid).norm(dim=-1)
     finite = torch.isfinite(offsets).all(dim=-1)
@@ -155,7 +155,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
                 angle_count += errors.numel()
                 invalid_predictions += invalid
                 if geometry_breakdown:
-                    geometry_points.append((pr, raw_gt))
+                    named_pr = to_raw_order(pr, batch["raw_order"][sel]) if "raw_order" in batch else pr
+                    geometry_points.append((pr, raw_gt, named_pr))
                 if final_breakdown:
                     nonshort, _ = midpoint_angle_errors(pr, raw_gt, min_target_length_px=32)
                     nonshort_sum += nonshort.sum().item()
@@ -203,10 +204,10 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         res["2-5m_image_count"] = zn["2-5m"]
     if geometry_breakdown:
         if geometry_points:
-            predicted_points, target_points = (torch.cat(group) for group in zip(*geometry_points))
+            predicted_points, target_points, named_points = (torch.cat(group) for group in zip(*geometry_points))
         else:
-            predicted_points = target_points = scale.new_empty((0, 4, 2))
-        res.update(geometry_metrics(predicted_points, target_points))
+            predicted_points = target_points = named_points = scale.new_empty((0, 4, 2))
+        res.update(geometry_metrics(predicted_points, target_points, named_points))
     res["kpt_px_idx"] = kidx_sum / max(kn, 1)
     res["kpt_px_canon"] = kcan_sum / max(kn, 1)
     n_obj = kn / 4 if kn else 1
@@ -240,7 +241,8 @@ def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
-                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical")
+                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
+                         return_raw_order=geometry_breakdown and split == "test" and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
                          max_objects=max_objects).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
