@@ -1,14 +1,39 @@
-# Zebra-Crossing Multi-Task Network: v3 Experiment Summary
+# 明るさ・コントラスト・左右反転の比較 / Photometric and horizontal-flip augmentation
 
-このブランチでは、bbox・高さの両方を外した構成でデータ拡張を比較します。[実験条件・起動方法](AUGMENTATION_JA.md)
+[日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
-このブランチは補助タスクの必要性を検証します。移入元と同じ学習・評価条件で、bboxとカメラ高さの有無を比較します。[実験条件・起動方法](AUX_ABLATION_JA.md)
+## 日本語の学習記録
 
-最新版データで移入元の4条件（GT/pseudo × raw/canonical）を比較します。完了済みの `GT/raw` を再利用し、追加3条件を各100エポック・3 seed・FP32で実行できます。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
+[補助タスク検証](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1)の `main-only`（bboxなし・高さなし）を拡張なしの対照にした。単眼深度、信号、横断歩道の有無と4点を学習する。
 
-[English](#english) | [日本語](#日本語)
+`photometric` は訓練画像ごとに80%の確率で明るさ（0.85〜1.15倍）とコントラスト（0.90〜1.10倍）を変える。`photometric-flip` はさらに独立した50%の確率で左右反転する。反転は深度・有効画素マスク・4点にも同期し、手前と奥それぞれの点ペア内で左右を入れ替える。canonicalでは反転後に点順を整える。
 
----
+拡張は訓練時の読み込みで適用した。検証・テストには元の `final` 画像を使い、ImVisibleは使っていない。抽選はseed・エポック・画像番号で固定できる。
+
+**主比較の実行済み条件**はGT/rawとpseudo/rawの各2プロファイル×3 seedで12試行。結果CSVには比較対象外のpseudo/canonicalも保存されている。GT/canonicalの記録は拡張なしの対照のみ。pseudo/rawでは左右反転を含む拡張で2中点角度MAEが9.386→8.618°、2〜5 m深度RMSEが1.401→1.453 m。
+
+共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
+
+## Training summary in English
+
+The unaugmented `main-only` model from the [auxiliary-task ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) was the control. The model learns depth, signal state, crosswalk presence, and four corners with bbox and camera height disabled.
+
+The `photometric` profile applies brightness (×0.85–1.15) and contrast (×0.90–1.10) changes with 80% probability per training image. The `photometric-flip` profile additionally flips with independent 50% probability. The flip synchronizes depth, masks, and corner labels and swaps left and right within each near or far pair. Canonical ordering is applied after the flip.
+
+Augmentation runs during training data loading. Validation and test use the original `final` images. The seed, epoch, and image index determine each draw.
+
+**Completed for the primary comparison** were both profiles for GT/raw and pseudo/raw, with three seeds each (12 runs). The CSV also retains excluded pseudo/canonical runs. GT/canonical has unaugmented control results only. In pseudo/raw, adding the flip with photometric augmentation reduced angle MAE from 9.386° to 8.618° and increased 2–5 m RMSE from 1.401 to 1.453 m.
+
+All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+## 起動と評価記録 / Launcher and results
+
+- [`START_AUGMENTATION.cmd`](START_AUGMENTATION.cmd) · [手順と詳細設定 / Detailed protocol and commands](AUGMENTATION_JA.md)
+- [集計 / Summary](reports/final_runs/augmentation_v1/comparison.csv)
+- [全実験一覧 / Experiment index](https://github.com/ryosei0905/SparseCompletion_v2/tree/main)
+
+<details>
+<summary>旧データでの移入元記録 / Archived upstream experiments on the original split</summary>
 
 ## English
 
@@ -213,3 +238,5 @@ python evaluate_v3.py       # checkpoints/v3_*_last.pt を全て再評価
 python report_v3_en.py      # 英語レポートと図 -> results_v3_en.md, fig_v3_en_*.png
 ```
 データセット（`ds_v3/` と zip ファイル）とチェックポイントはこのリポジトリには含めていません。
+
+</details>
