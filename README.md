@@ -2,6 +2,48 @@
 
 [日本語](#日本語) | [English](#english)
 
+## 学習手順 / How to train
+
+### 準備 / Prerequisites
+
+PowerShellでこのリポジトリのルートを開きます。CUDAが使えるPCで、Condaの `teacher-training` 環境と [共有データ](DATA_LAYOUT_JA.md) を用意します。起動ファイルはこのリポジトリ内の環境、次に隣の `SparseCompletion_v1` 内の環境を探します。別の場所にある場合は `SPARSECOMPLETION_PYTHON`・`SPARSECOMPLETION_CACHE`、データの場所は `--data-root` で指定できます。
+
+選択した条件のbbox・高さなしの `main-only` 対照を用意します。 GT/raw・GT/canonical・pseudo/raw・pseudo/canonicalを指定できます。 `--profile` は `midpoint`、`angle`、`midpoint-angle`、または `all`。単独の角度プロファイルだけなら `--profile angle` を追加します。
+
+Open the repository root in PowerShell on a CUDA-capable machine. Prepare the `teacher-training` Conda environment and the [shared dataset](DATA_LAYOUT_JA.md). The launcher looks for the environment in this repository and then in the sibling `SparseCompletion_v1` directory. Use `SPARSECOMPLETION_PYTHON`, `SPARSECOMPLETION_CACHE`, and `--data-root` for custom locations.
+
+Restore the matched `main-only` controls with bbox and height disabled. All four GT/pseudo × raw/canonical conditions are supported. Profile choices are `midpoint`, `angle`, `midpoint-angle`, or `all`. Add `--profile angle` to select just the angle profile.
+
+### 切り替えと事前確認 / Switch and verify
+
+実行中の学習が終了してから切り替えてください。 `--verify` ではデータと必要な保存済み結果を照合します。
+
+Wait for any running experiment to finish before switching branches. `--verify` checks the data and required saved results without training.
+
+```powershell
+git fetch origin
+git switch 2026-12-07-angle-four-point-v1
+if ($LASTEXITCODE -eq 0) { .\START_ANGLE_FOUR_POINT.cmd --verify --condition gt/raw }
+```
+
+### 学習開始 / Start training
+
+事前確認が通ったら、次のうち実行したい範囲のコマンドを1行選びます。各試行は100エポック、seed 42・43・44で実行します。
+
+After preflight passes, choose one command below. Each selected configuration runs for 100 epochs with seeds 42, 43, and 44.
+
+```powershell
+.\START_ANGLE_FOUR_POINT.cmd --condition gt/raw # GT/raw の例 / GT/raw example
+.\START_ANGLE_FOUR_POINT.cmd --profile midpoint angle --condition gt/raw pseudo/raw # 複数条件 / Multiple conditions
+.\START_ANGLE_FOUR_POINT.cmd # 3構成×4条件×3 seed（最大36試行） / three profiles × four conditions × three seeds (up to 36 runs)
+```
+
+### 再開と保存先 / Resume and outputs
+
+中断後は同じブランチで同じコマンドを再実行します。保存済みの状態から再開し、同じ設定で完了している条件は再利用します。保存先は `.local/angle_four_point_main_only_v1/`。評価は 条件フォルダの `comparison.csv` / `comparison.json` と、プロファイル別の `test_results.csv` で確認できます。
+
+Rerun the same command on the same branch to resume from its saved state. Completed runs with matching settings are reused. Outputs are under `.local/angle_four_point_main_only_v1/`. See per-condition `comparison.csv` / `comparison.json` and per-profile `test_results.csv` for the evaluation.
+
 ## 日本語
 
 ### 目的
@@ -43,14 +85,3 @@ Results under the unified setup are pending. Comparisons and selected weights wi
 ### Interpretation
 
 Compare overall and length-stratified angle MAE and P90, near-range depth error, and per-class signal performance on the same test split.
-
-## 起動 / Launcher
-
-```powershell
-.\START_ANGLE_FOUR_POINT.cmd --verify
-.\START_ANGLE_FOUR_POINT.cmd --condition gt/raw
-```
-
-引数なしで全プロファイル・全対応条件（36試行）。`--profile` と `--condition` を複数選択できる。再実行すると保存済みの状態を使う。
-
-With no arguments, the launcher runs all profiles and supported conditions (36 runs). Multiple profiles and conditions can be selected. Rerunning resumes or reuses saved results.
