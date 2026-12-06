@@ -1,12 +1,35 @@
-# Zebra-Crossing Multi-Task Network: v3 Experiment Summary
+# bboxとカメラ高さの補助タスク検証 / Bounding box and camera height ablation
 
-このブランチは補助タスクの必要性を検証します。移入元と同じ学習・評価条件で、bboxとカメラ高さの有無を比較します。[実験条件・起動方法](AUX_ABLATION_JA.md)
+[日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
-最新版データで移入元の4条件（GT/pseudo × raw/canonical）を比較します。完了済みの `GT/raw` を再利用し、追加3条件を各100エポック・3 seed・FP32で実行できます。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
+## 日本語の学習記録
 
-[English](#english) | [日本語](#日本語)
+[移入元の再学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main)を対照として、bboxと高さの出力・損失の有無を比較した。全構成で単眼深度、信号状態、横断歩道の有無と4点を学習し、推定4点から2中点角度を計算した。
 
----
+構成は `main-only`（両方なし）、`bbox-only`、`height-only`、`bbox-and-height`（両方あり、移入元の結果を使用）。モデルの共有部分、データ、初期化、最適化、深度ウォームアップ、検証スコアをそろえた。角度の追加損失、画像拡張、ImVisible追加は使用していない。
+
+**実行済み**は新規3構成×4条件×3 seedの36試行。両方ありの12試行は移入元から再利用。高さなしのGT/rawでは、bbox追加で4点誤差（canonical対応）は47.46→41.21 px、2中点角度MAEは13.534→13.506°。
+
+共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
+
+## Training summary in English
+
+We used the [retrained import](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main) as the control and toggled the bounding box and camera height heads and losses. Every variant learns depth, signal state, crosswalk presence, and four corners. The angle is computed from the two midpoints derived from the predicted corners.
+
+The variants were `main-only`, `bbox-only`, `height-only`, and `bbox-and-height` (the imported control). Shared model initialization, data, optimization, depth warm-up, and checkpoint scoring were held constant. All variants used the original images from `final` and derived angles at evaluation.
+
+**Completed** 36 new runs across three variants, four conditions, and three seeds, using the 12 imported runs as controls. In GT/raw with height disabled, adding bbox reduced canonically matched corner error from 47.46 to 41.21 px. Midpoint-derived angle MAE went from 13.534° to 13.506°.
+
+All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+## 起動と評価記録 / Launcher and results
+
+- [`START_AUX_ABLATION.cmd`](START_AUX_ABLATION.cmd) · [手順と詳細設定 / Detailed protocol and commands](AUX_ABLATION_JA.md)
+- [集計 / Summary](reports/final_runs/auxiliary_task_ablation_v1/comparison.csv)
+- [全実験一覧 / Experiment index](https://github.com/ryosei0905/SparseCompletion_v2/tree/main)
+
+<details>
+<summary>旧データでの移入元記録 / Archived upstream experiments on the original split</summary>
 
 ## English
 
@@ -211,3 +234,5 @@ python evaluate_v3.py       # checkpoints/v3_*_last.pt を全て再評価
 python report_v3_en.py      # 英語レポートと図 -> results_v3_en.md, fig_v3_en_*.png
 ```
 データセット（`ds_v3/` と zip ファイル）とチェックポイントはこのリポジトリには含めていません。
+
+</details>
