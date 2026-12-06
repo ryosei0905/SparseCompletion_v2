@@ -1,12 +1,35 @@
-# Zebra-Crossing Multi-Task Network: v3 Experiment Summary
+# 2中点・直接角度を出力する学習 / Native midpoint and direct-angle outputs
 
-このブランチでは、横断歩道の4点回帰を外し、2中点出力・直接角度出力・両方を比較します。[実験条件・起動方法](ANGLE_NATIVE_JA.md)
+[日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
-最新版データで移入元の4条件（GT/pseudo × raw/canonical）を比較します。完了済みの `GT/raw` を再利用し、追加3条件を各100エポック・3 seed・FP32で実行できます。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
+## 日本語の学習記録
 
-[English](#english) | [日本語](#日本語)
+[4点を維持した角度実験](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1)を対照に、4点出力と座標損失を外して幾何出力を置き換えた。EfficientNet-B0と、単眼深度、信号、横断歩道の有無、bbox、カメラ高さは維持した。教師の手前・奥の中点と角度は従来の4点アノテーションから計算する。
 
----
+`midpoint` は2中点だけを回帰する（L1、重み1.0）。`angle` は画像実画素スケールの180°周期の角度を倍角ベクトルで出す（重み0.1）。`midpoint-angle` は両方を別々に出力する。重み選定には2中点から求めた角度を使い、`angle` だけは直接角度を使う。両方を出す構成ではテストで両方のMAEを記録した。
+
+**実行済み**は3構成×GT/raw・pseudo/raw×3 seedの18試行。中点は元の手前・奥の定義に固定している。GT/rawで両方を出す構成のMAEは、中点由来14.904°、直接角度11.435°。4点＋角度損失の対照11.612°と同じ `final` テストで比較した。
+
+共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
+
+## Training summary in English
+
+This study replaced four-corner outputs and their coordinate loss with new geometry heads, using the [four-corner angle experiment](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1) as a control. It retains EfficientNet-B0 and the depth, signal state, crosswalk presence, bbox, and camera height outputs. Targets for near/far midpoints and angle are derived from the same corner annotations.
+
+`midpoint` predicts two midpoints (L1, weight 1.0). `angle` predicts a doubled-angle vector in pixel aspect ratio for a 180°-periodic orientation (weight 0.1). `midpoint-angle` predicts both with independent heads. Checkpoint selection uses midpoint-derived angle, except for the angle-only profile, which uses direct angle. Both MAEs are reported for the combined profile.
+
+**Completed** 18 runs across three profiles, GT/raw and pseudo/raw, and three seeds. Midpoints retain their original near/far identities. On the same `final` GT/raw test, the combined profile scored 14.904° for midpoint-derived orientation and 11.435° for direct orientation. The four-corner-plus-angle control scored 11.612°.
+
+All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+## 起動と評価記録 / Launcher and results
+
+- [`START_ANGLE_NATIVE.cmd`](START_ANGLE_NATIVE.cmd) · [手順と詳細設定 / Detailed protocol and commands](ANGLE_NATIVE_JA.md)
+- [集計 / Summary](reports/final_runs/angle_native_geometry_v1/gt_raw/comparison.csv) · [比較 1 / Comparison 1](reports/final_runs/angle_native_geometry_v1/pseudo_raw/comparison.csv)
+- [全実験一覧 / Experiment index](https://github.com/ryosei0905/SparseCompletion_v2/tree/main)
+
+<details>
+<summary>旧データでの移入元記録 / Archived upstream experiments on the original split</summary>
 
 ## English
 
@@ -211,3 +234,5 @@ python evaluate_v3.py       # checkpoints/v3_*_last.pt を全て再評価
 python report_v3_en.py      # 英語レポートと図 -> results_v3_en.md, fig_v3_en_*.png
 ```
 データセット（`ds_v3/` と zip ファイル）とチェックポイントはこのリポジトリには含めていません。
+
+</details>
