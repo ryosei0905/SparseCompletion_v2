@@ -1,10 +1,39 @@
-# Zebra-Crossing Multi-Task Network: v3 Experiment Summary
+# 移入元V3の再学習 / Imported V3 baseline
 
-最新版データで移入元の4条件（GT/pseudo × raw/canonical）を比較します。完了済みの `GT/raw` を再利用し、追加3条件を各100エポック・3 seed・FP32で実行できます。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
+[日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
-[English](#english) | [日本語](#日本語)
+## 日本語の学習記録
 
----
+移入元コミット `8230541` のEfficientNet-B0＋UNet深度デコーダーを引き継ぎ、`final` で再学習した。1つのモデルで単眼深度、歩行者信号3クラス、横断歩道の有無・bbox・4点座標、カメラ高さを学習する。角度は手前・奥の中点からテスト時に算出する。
+
+センサー深度のGTと、Depth Anything V2 Largeの出力をセンサー値で画像ごとに校正したpseudoを比較した。点順はアノテーションの名前順を使う `raw` と、画像上の左上・右上・左下・右下に並べる `canonical` を比較した。画像拡張とImVisible追加は行っていない。
+
+最初の5エポックは深度のみを学習し、6エポック目から各タスクを共同学習した。AdamW、OneCycleLR、最大学習率0.003、深度損失SoftDeltaを使用した。検証・テストの深度教師は全条件でセンサー実測値。
+
+**実行済み**はGT/raw・GT/canonical・pseudo/raw・pseudo/canonicalの4条件×3 seedで12試行。GT/rawの100エポック目の検証値の3 seed平均を、以降の実験に共通する重み選定の基準値とした。テストの3 seed平均で、GT/rawは角度13.719°・2〜5 m深度RMSE 0.723 m、pseudo/rawは角度8.836°・1.395 m。
+
+共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
+
+## Training summary in English
+
+We retrained the EfficientNet-B0 and UNet depth decoder from upstream commit `8230541` on `final`. A single model learns monocular depth, three pedestrian signal classes, crosswalk presence, bounding boxes, four corner coordinates, and camera height. Test-time orientation is computed from the near and far midpoints.
+
+We crossed two depth targets with two corner orders. GT uses sensor depth. Pseudo uses Depth Anything V2 Large predictions calibrated per image to sensor readings. Raw keeps the named annotation order, and canonical orders corners top-left, top-right, bottom-left, bottom-right. Training used the original images from `final`.
+
+The first five epochs trained depth only. Joint training began at epoch 6, using AdamW, OneCycleLR with a peak learning rate of 0.003, and the SoftDelta depth loss. Validation and test depth are scored against sensor readings in every condition.
+
+**Completed** all four conditions with three seeds each, for 12 runs. The mean validation metrics of the three GT/raw runs at epoch 100 define the shared checkpoint-selection reference. Mean test orientation MAE and 2–5 m depth RMSE were 13.719° and 0.723 m for GT/raw, and 8.836° and 1.395 m for pseudo/raw.
+
+All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+## 起動と評価記録 / Launcher and results
+
+- [`START_FINAL_BASELINE.cmd`](START_FINAL_BASELINE.cmd) · [手順と詳細設定 / Detailed protocol and commands](FINAL_BASELINE_JA.md)
+- [集計 / Summary](reports/final_runs/final_import_grid_100_fp32/comparison_test_summary.json) · [比較 1 / Comparison 1](reports/final_runs/final_import_grid_100_fp32/comparison_test_results.csv)
+- [全実験一覧 / Experiment index](https://github.com/ryosei0905/SparseCompletion_v2/tree/main)
+
+<details>
+<summary>旧データでの移入元記録 / Archived upstream experiments on the original split</summary>
 
 ## English
 
@@ -209,3 +238,5 @@ python evaluate_v3.py       # checkpoints/v3_*_last.pt を全て再評価
 python report_v3_en.py      # 英語レポートと図 -> results_v3_en.md, fig_v3_en_*.png
 ```
 データセット（`ds_v3/` と zip ファイル）とチェックポイントはこのリポジトリには含めていません。
+
+</details>
