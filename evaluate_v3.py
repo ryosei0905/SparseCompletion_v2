@@ -28,9 +28,11 @@ from model import MultiTaskNet
 from box_ops import cxcywh_to_xyxy, box_iou
 from evaluate import compute_depth_metrics, compute_depth_metrics_zoned, ZONES
 from kpt_order import canonicalize_tensor, CANON_NAMES
+from geometry_supervision import midpoints, to_raw_order
 
 DEPTH_KEYS = ["RMSE", "RMSE_log", "AbsRel", "SqRel", "delta1", "delta2", "delta3"]
 LIGHT_NAMES = ["No-Light", "Green", "Red"]
+ANGLE_LENGTH_BANDS = (("lt32", 0, 32), ("32_to_lt64", 32, 64), ("ge64", 64, float("inf")))
 
 
 def midpoint_angle_errors(predicted, target, min_target_length_px=None):
@@ -56,9 +58,33 @@ def _pairwise_mean(xy):
     return d[:, iu[0], iu[1]].mean(-1)
 
 
+def geometry_metrics(predicted, target, named_prediction=None):
+    """Measure midpoint errors and angle errors by ground-truth line length in pixels."""
+    pred_mid = midpoints(predicted if named_prediction is None else named_prediction)
+    target_mid = midpoints(target)
+    offsets = (pred_mid - target_mid).norm(dim=-1)
+    finite = torch.isfinite(offsets).all(dim=-1)
+    offsets = offsets[finite]
+    metrics = {
+        "midpoint_position_count": len(offsets),
+        "end_midpoint_mae_px": offsets[:, 0].mean().item() if len(offsets) else None,
+        "start_midpoint_mae_px": offsets[:, 1].mean().item() if len(offsets) else None,
+        "midpoint_mae_px": offsets.mean().item() if len(offsets) else None,
+    }
+    lengths = (target_mid[:, 1] - target_mid[:, 0]).norm(dim=-1)
+    for label, lower, upper in ANGLE_LENGTH_BANDS:
+        in_band = (lengths > 1e-6) & (lengths >= lower) & (lengths < upper)
+        errors, invalid = midpoint_angle_errors(predicted[in_band], target[in_band])
+        metrics[f"angle_{label}_count"] = errors.numel()
+        metrics[f"angle_{label}_invalid_predictions"] = invalid
+        metrics[f"angle_{label}_mae_deg"] = errors.mean().item() if errors.numel() else None
+        metrics[f"angle_{label}_p90_deg"] = torch.quantile(errors, 0.9).item() if errors.numel() else None
+    return metrics
+
+
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
-                   final_breakdown=False):
+                   final_breakdown=False, geometry_breakdown=False):
     model.eval()
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False,
                     num_workers=num_workers, collate_fn=collate_fn)
@@ -78,6 +104,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     measure_angle = include_test_metrics and getattr(ds, 'kpt_order', None) == 'raw'
     angle_sum, angle_count, invalid_predictions = 0., 0, 0
     nonshort_sum, nonshort_count = 0., 0
+    geometry_points = []
 
     for batch in dl:
         for k in batch:
@@ -85,7 +112,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
                 batch[k] = batch[k].to(device)
         out = model(batch["image"])
         B = batch["image"].shape[0]
-        height_errors.extend((out['log_height'].float().exp()-batch['height_cm']).abs().flatten().cpu().tolist())
+        if "log_height" in out:
+            height_errors.extend((out['log_height'].float().exp()-batch['height_cm']).abs().flatten().cpu().tolist())
         predicted=out['objectness'].sigmoid()>=.5;target=batch['obj_mask']>.5
         object_cm+=torch.tensor([(predicted&target).sum().item(),(predicted&~target).sum().item(),(~predicted&target).sum().item(),(~predicted&~target).sum().item()])
 
@@ -107,8 +135,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
 
         # ---- bbox ----
         slot = batch["obj_mask"] > 0.5
-        iou = box_iou(cxcywh_to_xyxy(out["bbox"]), cxcywh_to_xyxy(batch["bbox"]))
-        iou_sum += iou[slot].sum().item(); iou_n += slot.sum().item()
+        if "bbox" in out:
+            iou = box_iou(cxcywh_to_xyxy(out["bbox"]), cxcywh_to_xyxy(batch["bbox"]))
+            iou_sum += iou[slot].sum().item(); iou_n += slot.sum().item()
 
         # ---- light (confusion matrix) ----
         pl = out["light"].argmax(1).cpu(); gl = batch["light"].cpu()
@@ -127,6 +156,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
                 angle_sum += errors.sum().item()
                 angle_count += errors.numel()
                 invalid_predictions += invalid
+                if geometry_breakdown:
+                    named_pr = to_raw_order(pr, batch["raw_order"][sel]) if "raw_order" in batch else pr
+                    geometry_points.append((pr, raw_gt, named_pr))
                 if final_breakdown:
                     nonshort, _ = midpoint_angle_errors(pr, raw_gt, min_target_length_px=32)
                     nonshort_sum += nonshort.sum().item()
@@ -144,7 +176,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     for z in zlabels:
         for k in ["RMSE", "delta1", "AbsRel"]:
             res[f"{z}_{k}"] = zsum[z][k] / zn[z] if zn[z] else float("nan")
-    res["mean_iou"] = iou_sum / max(iou_n, 1)
+    if hasattr(model, "bbox_head"):
+        res["mean_iou"] = iou_sum / max(iou_n, 1)
     tot = light_cm.sum().item()
     res["light_acc"] = light_cm.diag().sum().item() / max(tot, 1)
     recalls = [light_cm[i, i].item() / light_cm[i].sum().item()
@@ -172,6 +205,12 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         res.update(point_angle_nonshort_mae_deg=nonshort_sum / nonshort_count if nonshort_count else None,
                    point_angle_nonshort_count=nonshort_count)
         res["2-5m_image_count"] = zn["2-5m"]
+    if geometry_breakdown:
+        if geometry_points:
+            predicted_points, target_points, named_points = (torch.cat(group) for group in zip(*geometry_points))
+        else:
+            predicted_points = target_points = named_points = scale.new_empty((0, 4, 2))
+        res.update(geometry_metrics(predicted_points, target_points, named_points))
     res["kpt_px_idx"] = kidx_sum / max(kn, 1)
     res["kpt_px_canon"] = kcan_sum / max(kn, 1)
     n_obj = kn / 4 if kn else 1
@@ -179,8 +218,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         res[f"kpt_px_{nm}"] = corner_sum[i].item() / max(n_obj, 1)
     res["kpt_pck10"] = pck / max(kn, 1)
     res["kpt_spread"] = spread_sum / max(spread_n, 1)
-    res['height_mae_cm']=sum(height_errors)/max(len(height_errors),1)
-    res['height_rmse_cm']=(sum(e*e for e in height_errors)/max(len(height_errors),1))**.5
+    if hasattr(model, "height_head"):
+        res['height_mae_cm']=sum(height_errors)/max(len(height_errors),1)
+        res['height_rmse_cm']=(sum(e*e for e in height_errors)/max(len(height_errors),1))**.5
     tp,fp,fn,tn=object_cm.tolist()
     res.update(objectness_tp=tp,objectness_fp=fp,objectness_fn=fn,objectness_tn=tn,
                objectness_precision=tp/max(tp+fp,1),objectness_recall=tp/max(tp+fn,1),objectness_f1=2*tp/max(2*tp+fp+fn,1))
@@ -199,17 +239,23 @@ def parse_v3_name(fname):
 
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
-                  split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False):
+                  split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
+                  geometry_breakdown=False):
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
-                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical")
+                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
+                         return_raw_order=geometry_breakdown and split == "test" and info["kpt_order"] == "canonical")
+    state = torch.load(path, map_location="cpu", weights_only=True)
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
-                         max_objects=max_objects).to(device)
-    model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
+                         max_objects=max_objects, predict_bbox="bbox_head.weight" in state,
+                         predict_height="height_head.weight" in state,
+                         keypoint_grid="spatial_kpt.1.weight" in state).to(device)
+    model.load_state_dict(state)
     res = evaluate_model(model, ds, device, num_workers=num_workers,
-                         include_test_metrics=split == "test", final_breakdown=final_breakdown)
+                         include_test_metrics=split == "test", final_breakdown=final_breakdown,
+                         geometry_breakdown=geometry_breakdown)
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 

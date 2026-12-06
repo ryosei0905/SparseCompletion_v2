@@ -60,9 +60,13 @@ def detection_loss(out, batch, w_bbox_l1, w_bbox_ciou):
     obj_mask = batch["obj_mask"]                              # [B,M]
     l_obj = F.binary_cross_entropy_with_logits(out["objectness"], obj_mask)
 
-    l_bbox, bbox_l1, bbox_ciou = bbox_regression_loss(
-        out["bbox"], batch["bbox"], obj_mask, w_l1=w_bbox_l1, w_ciou=w_bbox_ciou)
-    iou = mean_iou(out["bbox"], batch["bbox"], obj_mask)
+    if "bbox" in out:
+        l_bbox, bbox_l1, bbox_ciou = bbox_regression_loss(
+            out["bbox"], batch["bbox"], obj_mask, w_l1=w_bbox_l1, w_ciou=w_bbox_ciou)
+        iou = mean_iou(out["bbox"], batch["bbox"], obj_mask)
+    else:
+        l_bbox = bbox_l1 = bbox_ciou = l_obj.new_zeros(())
+        iou = 0.0
 
     vis = batch["keypoints"][..., 2:3]
     l_kpt = (torch.abs(out["keypoints_reg"] - batch["keypoints"][..., :2]) * vis).sum() \

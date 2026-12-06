@@ -30,6 +30,7 @@ from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
 from model import MultiTaskNet
+from geometry_supervision import geometry_losses, to_raw_order
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
@@ -47,10 +48,12 @@ def train(cfg, *, resume=None, epoch_hook=None):
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
+    geometry_weights = cfg.get("geometry_weights", {})
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
-    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
+    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
+                               return_raw_order=bool(geometry_weights) and cfg["kpt_order"] == "canonical", **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
                              **ds_kw)
@@ -66,7 +69,10 @@ def train(cfg, *, resume=None, epoch_hook=None):
 
     torch.manual_seed(cfg["seed"])
     model = MultiTaskNet(encoder_name=cfg["encoder_name"], pretrained=cfg["pretrained"] and resume is None,
-                         max_objects=cfg["max_objects"]).to(device)
+                         max_objects=cfg["max_objects"],
+                         **cfg.get("model_options", {})).to(device)
+    has_bbox = hasattr(model, "bbox_head")
+    has_height = hasattr(model, "height_head")
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
@@ -87,7 +93,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
     log_w = csv.writer(log_f)
     if not start:
         log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"]
+                       + [f"geometry_{key}" for key in geometry_weights])
 
     history = []
     metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
@@ -100,6 +107,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
+        agg.update({f"geometry_{key}": 0.0 for key in geometry_weights})
         n = 0
         for batch in dl:
             for k in batch:
@@ -117,11 +125,20 @@ def train(cfg, *, resume=None, epoch_hook=None):
             if use_det:
                 l_obj, l_bbox, l_kpt, l_light, _, _, iou = detection_loss(
                     out, batch, cfg["w_bbox_l1"], cfg["w_bbox_ciou"])
-                l_h = height_loss(out, batch)
+                l_h = height_loss(out, batch) if has_height else l_obj.new_zeros(())
                 loss = (loss + cfg["w_obj"] * l_obj + cfg["w_bbox"] * l_bbox + cfg["w_kpt"] * l_kpt
                         + cfg["w_light"] * l_light + cfg["w_height"] * l_h)
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
+                if geometry_weights:
+                    points = out["keypoints_reg"]
+                    if "raw_order" in batch:
+                        points = to_raw_order(points, batch["raw_order"])
+                    targets = batch.get("raw_keypoints", batch["keypoints"])
+                    extra = geometry_losses(points, targets, batch["obj_mask"], geometry_weights)
+                    for key, term in extra.items():
+                        loss = loss + geometry_weights[key] * term
+                        agg[f"geometry_{key}"] += term.item()
 
             opt.zero_grad(set_to_none=True)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite training loss')
@@ -138,12 +155,16 @@ def train(cfg, *, resume=None, epoch_hook=None):
                              final_breakdown=epoch_hook is not None)
         sec = time.time() - t0
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
-              + (f" kpt {row['kpt']:.4f} iou {row['iou']:.3f}" if use_det else "")
-              + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f} IoU {val['mean_iou']:.3f}"
-              f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f} | {sec:.0f}s", flush=True)
-        log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"], row["iou"], row["kpt"],
-                        row["light"], row["height"], opt.param_groups[0]["lr"], int(use_det)]
-                       + [val[k] for k in VAL_KEYS] + [round(sec, 1)])
+              + (f" kpt {row['kpt']:.4f}" if use_det else "")
+              + (f" iou {row['iou']:.3f}" if use_det and has_bbox else "")
+              + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
+              + (f" IoU {val['mean_iou']:.3f}" if has_bbox else "")
+              + f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f} | {sec:.0f}s", flush=True)
+        log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"] if has_bbox else None,
+                        row["iou"] if has_bbox else None, row["kpt"],
+                        row["light"], row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
+                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)]
+                       + [row[f"geometry_{key}"] for key in geometry_weights])
         log_f.flush()
         if epoch_hook is not None:
             epoch_hook(epoch + 1, model, opt, sched, val, row, sec)

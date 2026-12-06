@@ -88,7 +88,8 @@ class UpBlock(nn.Module):
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0
+                    min_depth=1e-3, max_depth=20.0, predict_bbox=True, predict_height=True,
+                    keypoint_grid=False
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -118,6 +119,23 @@ class MultiTaskNet(nn.Module):
         self.kpt_head    = nn.Linear(256, M * K * 2)    # x,y per keypoint per slot
         self.light_head  = nn.Linear(256, n_light)      # per gambar
         self.height_head = nn.Linear(256, 1)            # log(height_cm)
+        # Match the auxiliary ablation's initialization of all retained parameters.
+        if not predict_bbox:
+            del self.bbox_head
+        if not predict_height:
+            del self.height_head
+
+        self.spatial_kpt = None
+        if keypoint_grid:
+            # Keep shared parameters and the subsequent RNG sequence aligned with main-only.
+            with torch.random.fork_rng(devices=[]):
+                self.spatial_kpt = nn.Sequential(
+                    nn.AdaptiveAvgPool2d((8, 4)),
+                    nn.Conv2d(c5, 16, kernel_size=1, bias=False),
+                    nn.Flatten(),
+                    nn.Linear(16 * 8 * 4, M * K * 2, bias=False),
+                )
+            nn.init.zeros_(self.spatial_kpt[-1].weight)
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
@@ -140,20 +158,24 @@ class MultiTaskNet(nn.Module):
         B = x.shape[0]
         M, K = self.max_objects, self.n_keypoints
 
-        bbox        = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)    # [B,M,4]
         obj         = self.obj_head(g).view(B, M)                       # [B,M] logit
-        kpt_reg     = torch.sigmoid(self.kpt_head(g)).view(B, M, K, 2)  # [B,M,K,2]
+        kpt_logits = self.kpt_head(g)
+        if self.spatial_kpt is not None:
+            kpt_logits = kpt_logits + self.spatial_kpt(f5)
+        kpt_reg = torch.sigmoid(kpt_logits).view(B, M, K, 2)
         light       = self.light_head(g)                                # [B,n_light]
-        log_height  = self.height_head(g)                               # [B,1]
 
         out = {
             "depth": depth, 
-            "bbox": bbox, 
             "objectness": obj,
             "keypoints_reg": kpt_reg, 
             "light": light,
-            "log_height": log_height,
         }
+
+        if hasattr(self, "bbox_head"):
+            out["bbox"] = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)
+        if hasattr(self, "height_head"):
+            out["log_height"] = self.height_head(g)
 
         # for pred_key in out.keys(): 
         #     print(f"{pred_key} : {out[pred_key].min()} {out[pred_key].max()} {out[pred_key].mean()}")
@@ -161,7 +183,9 @@ class MultiTaskNet(nn.Module):
         # ----- jalur geometry (opsional) -----
         # saat deployment height tak diketahui -> pakai height prediksi model
         if use_geometry:
-            h_use = height_cm if height_cm is not None else torch.exp(log_height)
+            if height_cm is None and "log_height" not in out:
+                raise ValueError("Geometry mode requires an explicit camera height")
+            h_use = height_cm if height_cm is not None else out["log_height"].exp()
             out["keypoints_geo"] = self._geometry_keypoints(kpt_reg, depth, h_use)
 
         return out
