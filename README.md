@@ -2,6 +2,48 @@
 
 [日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
+## 学習手順 / How to train
+
+### 準備 / Prerequisites
+
+PowerShellでこのリポジトリのルートを開きます。CUDAが使えるPCで、Condaの `teacher-training` 環境と [共有データ](DATA_LAYOUT_JA.md) を用意します。起動ファイルはこのリポジトリ内の環境、次に隣の `SparseCompletion_v1` 内の環境を探します。別の場所にある場合は `SPARSECOMPLETION_PYTHON`・`SPARSECOMPLETION_CACHE`、データの場所は `--data-root` で指定できます。
+
+移入元と `main-only` の全4条件の保存結果、および目視済みImVisibleの画像・マニフェストを用意します。旧v1の同条件の結果があればv1との差も出力します。指定可能なプロファイルは `imvisible-red-green-no-light` と `all` です。
+
+Open the repository root in PowerShell on a CUDA-capable machine. Prepare the `teacher-training` Conda environment and the [shared dataset](DATA_LAYOUT_JA.md). The launcher looks for the environment in this repository and then in the sibling `SparseCompletion_v1` directory. Use `SPARSECOMPLETION_PYTHON`, `SPARSECOMPLETION_CACHE`, and `--data-root` for custom locations.
+
+Restore all four imported and `main-only` controls, plus the reviewed ImVisible images and manifest. When the matching V1 results exist, the launcher reports that comparison too. The profile accepts `imvisible-red-green-no-light` or `all`.
+
+### 切り替えと事前確認 / Switch and verify
+
+実行中の学習が終了してから切り替えてください。 `--verify` ではデータと必要な保存済み結果を照合します。
+
+Wait for any running experiment to finish before switching branches. `--verify` checks the data and required saved results without training.
+
+```powershell
+git fetch origin
+git switch 2026-12-05-signal-imvisible-v2
+if ($LASTEXITCODE -eq 0) { .\START_SIGNAL_IMVISIBLE.cmd --verify --condition gt/raw }
+```
+
+### 学習開始 / Start training
+
+事前確認が通ったら、次のうち実行したい範囲のコマンドを1行選びます。各試行は100エポック、seed 42・43・44で実行します。
+
+After preflight passes, choose one command below. Each selected configuration runs for 100 epochs with seeds 42, 43, and 44.
+
+```powershell
+.\START_SIGNAL_IMVISIBLE.cmd --condition gt/raw # GT/raw の例 / GT/raw example
+.\START_SIGNAL_IMVISIBLE.cmd --condition gt/raw pseudo/raw # 複数条件 / Multiple conditions
+.\START_SIGNAL_IMVISIBLE.cmd # 外部3クラスの1構成×4条件×3 seed（最大12試行） / one three-class external profile × four conditions × three seeds (up to 12 runs)
+```
+
+### 再開と保存先 / Resume and outputs
+
+中断後は同じブランチで同じコマンドを再実行します。保存済みの状態から再開し、同じ設定で完了している条件は再利用します。保存先は `.local/signal_imvisible_v2/`。評価は 条件別の `signal_comparison.json`、保存済みv1がある場合の `vs_v1/`、実験ルートの `comparison.csv` / `comparison.json` で確認できます。
+
+Rerun the same command on the same branch to resume from its saved state. Completed runs with matching settings are reused. Outputs are under `.local/signal_imvisible_v2/`. See per-condition `signal_comparison.json`, `vs_v1/` when matching V1 data exists, and root `comparison.csv` / `comparison.json` for the evaluation.
+
 ## 日本語の学習記録
 
 ### 目的
@@ -102,7 +144,7 @@ Per-class signal metrics. P stands for precision and R for recall. The in-house 
 
 External GT/raw macro F1 recovered from 0.5039 in V1 to 0.9008, and No-Light F1 rose from 0.0584 to 0.8822. On the in-house GT/raw test, Green recall rose from 78.57% to 83.33% relative to no external data, while precision fell from 92.68% to 89.74%. Pseudo/raw improved externally, but its in-house macro F1 fell relative to no external data. The result reflects the full batch-composition change, including the reduced Red and Green counts.
 
-## 起動と評価記録 / Launcher and results
+## 詳細設定と評価記録 / Detailed protocol and evaluation
 
 - [`START_SIGNAL_IMVISIBLE.cmd`](START_SIGNAL_IMVISIBLE.cmd) · [手順と詳細設定 / Detailed protocol and commands](SIGNAL_IMVISIBLE_JA.md)
 - [集計 / Summary](reports/final_runs/signal_imvisible_v2/comparison.csv) · [比較 1 / Comparison 1](reports/final_runs/signal_imvisible_v2/gt_raw/vs_v1/comparison.csv) · [比較 2 / Comparison 2](reports/final_runs/signal_imvisible_v2/pseudo_raw/vs_v1/comparison.csv)
