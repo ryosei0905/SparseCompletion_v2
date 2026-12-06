@@ -1,5 +1,13 @@
 # 2中点・直接角度を出力する学習 / Native midpoint and direct-angle outputs
 
+**旧実験アーカイブ / Historical experiment archive**
+
+bbox・カメラ高さありで実施した旧実験のコード、学習条件、結果を保存しています。現行のbbox・高さなしの実験は [v1ブランチ](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v1) にあります。
+
+This branch preserves the old code, protocol, and results with bounding-box and camera-height supervision. The current comparison lives on the [v1 branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v1).
+
+[旧評価結果・選定記録・学習曲線 / Historical test results, checkpoint selection, and validation history](reports/final_runs/angle_native_geometry_v1/)
+
 [日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
 ## 日本語の学習記録
