@@ -2,6 +2,48 @@
 
 [日本語](#日本語) | [English](#english)
 
+## 学習手順 / How to train
+
+### 準備 / Prerequisites
+
+PowerShellでこのリポジトリのルートを開きます。CUDAが使えるPCで、Condaの `teacher-training` 環境と [共有データ](DATA_LAYOUT_JA.md) を用意します。起動ファイルはこのリポジトリ内の環境、次に隣の `SparseCompletion_v1` 内の環境を探します。別の場所にある場合は `SPARSECOMPLETION_PYTHON`・`SPARSECOMPLETION_CACHE`、データの場所は `--data-root` で指定できます。
+
+選択した条件の `main-only` 対照を用意します。格子ヘッド1構成で、GT/raw・GT/canonical・pseudo/raw・pseudo/canonicalを選択できます。
+
+Open the repository root in PowerShell on a CUDA-capable machine. Prepare the `teacher-training` Conda environment and the [shared dataset](DATA_LAYOUT_JA.md). The launcher looks for the environment in this repository and then in the sibling `SparseCompletion_v1` directory. Use `SPARSECOMPLETION_PYTHON`, `SPARSECOMPLETION_CACHE`, and `--data-root` for custom locations.
+
+Restore the matched `main-only` control for each selected condition. The single spatial-grid profile supports all four GT/pseudo × raw/canonical conditions.
+
+### 切り替えと事前確認 / Switch and verify
+
+実行中の学習が終了してから切り替えてください。 `--verify` ではデータと必要な保存済み結果を照合します。
+
+Wait for any running experiment to finish before switching branches. `--verify` checks the data and required saved results without training.
+
+```powershell
+git fetch origin
+git switch 2026-12-07-angle-spatial-grid-v1
+if ($LASTEXITCODE -eq 0) { .\START_ANGLE_SPATIAL_GRID.cmd --verify --condition gt/raw }
+```
+
+### 学習開始 / Start training
+
+事前確認が通ったら、次のうち実行したい範囲のコマンドを1行選びます。各試行は100エポック、seed 42・43・44で実行します。
+
+After preflight passes, choose one command below. Each selected configuration runs for 100 epochs with seeds 42, 43, and 44.
+
+```powershell
+.\START_ANGLE_SPATIAL_GRID.cmd --condition gt/raw # GT/raw の例 / GT/raw example
+.\START_ANGLE_SPATIAL_GRID.cmd --condition gt/raw pseudo/raw # 複数条件 / Multiple conditions
+.\START_ANGLE_SPATIAL_GRID.cmd # 4条件×3 seed（最大12試行） / four conditions × three seeds (up to 12 runs)
+```
+
+### 再開と保存先 / Resume and outputs
+
+中断後は同じブランチで同じコマンドを再実行します。保存済みの状態から再開し、同じ設定で完了している条件は再利用します。保存先は `.local/angle_spatial_grid_main_only_v1/`。評価は 条件フォルダの `comparison.csv` / `comparison.json` と `spatial-grid/` 以下の選定重み で確認できます。
+
+Rerun the same command on the same branch to resume from its saved state. Completed runs with matching settings are reused. Outputs are under `.local/angle_spatial_grid_main_only_v1/`. See per-condition `comparison.csv` / `comparison.json` and selected weights under `spatial-grid/` for the evaluation.
+
 ## 日本語
 
 ### 目的
@@ -56,16 +98,3 @@ Grid training is pending. The table above lists the saved three-seed means of th
 ### Interpretation
 
 The paired comparison measures the effect of adding the spatial grid to the four-point head. Evaluate corner and angle errors, MAE and P90 by target line length, near-range depth, and signal metrics by class.
-
-## 起動 / Launcher
-
-```powershell
-.\START_ANGLE_SPATIAL_GRID.cmd --verify
-.\START_ANGLE_SPATIAL_GRID.cmd --condition gt/raw
-.\START_ANGLE_SPATIAL_GRID.cmd --condition gt/raw pseudo/raw
-.\START_ANGLE_SPATIAL_GRID.cmd
-```
-
-引数なしまたは `--condition all` で4条件×3 seedの12試行。結果は `.local/angle_spatial_grid_main_only_v1/<条件>/` の `comparison.csv` と `comparison.json` に保存する。同じコマンドで再開できる。
-
-No arguments or `--condition all` selects all four conditions (12 runs). Results and paired deltas are written to `comparison.csv` and `comparison.json` under `.local/angle_spatial_grid_main_only_v1/<condition>/`. Rerun the same command to resume.
