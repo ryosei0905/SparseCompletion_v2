@@ -4,17 +4,46 @@
 
 ## 日本語の学習記録
 
+### 目的
+
+自前データの学習時拡張が、画像の明るさや向きの変化に対する学習を助け、元のテスト画像での3タスクの性能を上げるかを調べる。
+
+### どんな学習を行ったか
+
 [補助タスク検証](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1)の `main-only`（bboxなし・高さなし）を拡張なしの対照にした。単眼深度、信号、横断歩道の有無と4点を学習する。
 
 `photometric` は訓練画像ごとに80%の確率で明るさ（0.85〜1.15倍）とコントラスト（0.90〜1.10倍）を変える。`photometric-flip` はさらに独立した50%の確率で左右反転する。反転は深度・有効画素マスク・4点にも同期し、手前と奥それぞれの点ペア内で左右を入れ替える。canonicalでは反転後に点順を整える。
 
 拡張は訓練時の読み込みで適用した。検証・テストには元の `final` 画像を使い、ImVisibleは使っていない。抽選はseed・エポック・画像番号で固定できる。
 
-**主比較の実行済み条件**はGT/rawとpseudo/rawの各2プロファイル×3 seedで12試行。結果CSVには比較対象外のpseudo/canonicalも保存されている。GT/canonicalの記録は拡張なしの対照のみ。pseudo/rawでは左右反転を含む拡張で2中点角度MAEが9.386→8.618°、2〜5 m深度RMSEが1.401→1.453 m。
+**主比較の実行済み条件**はGT/rawとpseudo/rawの各2プロファイル×3 seedで12試行。結果CSVには比較対象外のpseudo/canonicalも保存されている。GT/canonicalの記録は拡張なしの対照のみ。
 
 共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
 
+### 結果
+
+同じ `final` テストにおけるseed 42・43・44の平均。―は対象の出力や指標がないことを示す。
+
+| 条件 | 構成 | 2中点角度MAE (°) | 2–5 m RMSE (m) | 信号macro F1 | 32 px以上の角度MAE (°) | 青の再現率 |
+| --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | no-augmentation | 13.534 | 0.745 | 0.9057 | 11.885 | 0.7857 |
+| gt/raw | photometric | 13.964 | 0.724 | 0.8926 | 12.266 | 0.7540 |
+| gt/raw | photometric-flip | 13.883 | 0.787 | 0.9043 | 12.202 | 0.7698 |
+| pseudo/raw | no-augmentation | 9.386 | 1.401 | 0.9410 | 7.492 | 0.9127 |
+| pseudo/raw | photometric | 9.670 | 1.394 | 0.9433 | 7.765 | 0.9127 |
+| pseudo/raw | photometric-flip | 8.618 | 1.453 | 0.9355 | 6.770 | 0.8889 |
+
+### 考察
+
+GT/rawでは明るさ・コントラストのみで近距離深度が改善した一方、2中点角度MAEと信号macro F1は悪化した。pseudo/rawでは反転を含めると角度MAEが9.386°→8.618°に下がったが、近距離深度と信号macro F1は悪化した。拡張による利益はタスクと深度教師で変わる。ここで評価したのは未加工画像で、暗所や反転画像を別に用意した頑健性テストは別の問いになる。
+
 ## Training summary in English
+
+### Purpose
+
+Test whether train-time photometric and flip augmentation improves the three tasks on the original test images.
+
+### Training
 
 The unaugmented `main-only` model from the [auxiliary-task ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) was the control. The model learns depth, signal state, crosswalk presence, and four corners with bbox and camera height disabled.
 
@@ -22,9 +51,26 @@ The `photometric` profile applies brightness (×0.85–1.15) and contrast (×0.9
 
 Augmentation runs during training data loading. Validation and test use the original `final` images. The seed, epoch, and image index determine each draw.
 
-**Completed for the primary comparison** were both profiles for GT/raw and pseudo/raw, with three seeds each (12 runs). The CSV also retains excluded pseudo/canonical runs. GT/canonical has unaugmented control results only. In pseudo/raw, adding the flip with photometric augmentation reduced angle MAE from 9.386° to 8.618° and increased 2–5 m RMSE from 1.401 to 1.453 m.
+**Completed for the primary comparison** were both profiles for GT/raw and pseudo/raw, with three seeds each (12 runs). The CSV also retains excluded pseudo/canonical runs. GT/canonical has unaugmented control results only.
 
 All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+### Results
+
+Mean over seeds 42, 43, and 44 on the same final test split. A dash marks an unavailable output or metric.
+
+| Condition | Profile | Midpoint angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 | Angle MAE at ≥32 px (°) | Green recall |
+| --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | no-augmentation | 13.534 | 0.745 | 0.9057 | 11.885 | 0.7857 |
+| gt/raw | photometric | 13.964 | 0.724 | 0.8926 | 12.266 | 0.7540 |
+| gt/raw | photometric-flip | 13.883 | 0.787 | 0.9043 | 12.202 | 0.7698 |
+| pseudo/raw | no-augmentation | 9.386 | 1.401 | 0.9410 | 7.492 | 0.9127 |
+| pseudo/raw | photometric | 9.670 | 1.394 | 0.9433 | 7.765 | 0.9127 |
+| pseudo/raw | photometric-flip | 8.618 | 1.453 | 0.9355 | 6.770 | 0.8889 |
+
+### Interpretation
+
+In GT/raw, photometric augmentation improved near-range depth but worsened orientation MAE and signal macro F1. In pseudo/raw, the flip profile reduced angle MAE from 9.386° to 8.618° while worsening near-range depth and signal macro F1. The trade-off depends on the task and depth supervision. These results measure performance on the original test images. Robustness to separately constructed dark or flipped images would require a dedicated evaluation.
 
 ## 起動と評価記録 / Launcher and results
 
