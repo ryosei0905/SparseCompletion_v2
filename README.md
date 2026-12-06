@@ -2,6 +2,48 @@
 
 [日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
+## 学習手順 / How to train
+
+### 準備 / Prerequisites
+
+PowerShellでこのリポジトリのルートを開きます。CUDAが使えるPCで、Condaの `teacher-training` 環境と [共有データ](DATA_LAYOUT_JA.md) を用意します。起動ファイルはこのリポジトリ内の環境、次に隣の `SparseCompletion_v1` 内の環境を探します。別の場所にある場合は `SPARSECOMPLETION_PYTHON`・`SPARSECOMPLETION_CACHE`、データの場所は `--data-root` で指定できます。
+
+新規環境ではGT/rawを先に終え、検証スコアの基準を作ります。ほかの条件はその基準を参照します。pseudoの訓練用深度教師は、必要に応じて同じ学習用分割から生成します。
+
+Open the repository root in PowerShell on a CUDA-capable machine. Prepare the `teacher-training` Conda environment and the [shared dataset](DATA_LAYOUT_JA.md). The launcher looks for the environment in this repository and then in the sibling `SparseCompletion_v1` directory. Use `SPARSECOMPLETION_PYTHON`, `SPARSECOMPLETION_CACHE`, and `--data-root` for custom locations.
+
+Complete GT/raw first on a fresh workspace to establish the validation reference. Other conditions use that reference. Pseudo-depth labels are generated for the same training split when needed.
+
+### 切り替えと事前確認 / Switch and verify
+
+実行中の学習が終了してから切り替えてください。 `--verify` ではデータと必要な保存済み結果を照合します。
+
+Wait for any running experiment to finish before switching branches. `--verify` checks the data and required saved results without training.
+
+```powershell
+git fetch origin
+git switch 2026-12-01-import-godofinvoker44-main
+if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/raw }
+```
+
+### 学習開始 / Start training
+
+事前確認が通ったら、次のうち実行したい範囲のコマンドを1行選びます。各試行は100エポック、seed 42・43・44で実行します。
+
+After preflight passes, choose one command below. Each selected configuration runs for 100 epochs with seeds 42, 43, and 44.
+
+```powershell
+.\START_FINAL_BASELINE.cmd --condition gt/raw # GT/raw の例 / GT/raw example
+.\START_FINAL_BASELINE.cmd --condition gt/canonical pseudo/raw # 複数条件 / Multiple conditions
+.\START_FINAL_BASELINE.cmd # 全4条件×3 seed（最大12試行） / all four conditions × three seeds (up to 12 runs)
+```
+
+### 再開と保存先 / Resume and outputs
+
+中断後は同じブランチで同じコマンドを再実行します。保存済みの状態から再開し、同じ設定で完了している条件は再利用します。保存先は `.local/final_baseline_gt_raw_100_fp32/`（GT/raw）・`.local/final_import_grid_100_fp32/`。評価は `test_results.csv`、`test_summary.json`、全4条件完了後の `comparison_test_results.csv` と `comparison_test_summary.json` で確認できます。
+
+Rerun the same command on the same branch to resume from its saved state. Completed runs with matching settings are reused. Outputs are under `.local/final_baseline_gt_raw_100_fp32/` (GT/raw) and `.local/final_import_grid_100_fp32/`. See `test_results.csv`, `test_summary.json`, and the grid-wide `comparison_test_results.csv` and `comparison_test_summary.json` after all four conditions finish for the evaluation.
+
 ## 日本語の学習記録
 
 ### 目的
@@ -82,7 +124,7 @@ Mean over seeds 42, 43, and 44 on the same final test split. A dash marks an una
 
 GT/raw gave the lowest 2–5 m depth RMSE. Pseudo/raw had the lowest full-range RMSE and angle MAE, while pseudo/canonical had the highest signal macro F1. The depth comparison depends on the distance band. GT/raw is the primary control when near-range depth takes priority, with pseudo/raw retained as a separate angle reference.
 
-## 起動と評価記録 / Launcher and results
+## 詳細設定と評価記録 / Detailed protocol and evaluation
 
 - [`START_FINAL_BASELINE.cmd`](START_FINAL_BASELINE.cmd) · [手順と詳細設定 / Detailed protocol and commands](FINAL_BASELINE_JA.md)
 - [集計 / Summary](reports/final_runs/final_import_grid_100_fp32/comparison_test_summary.json) · [比較 1 / Comparison 1](reports/final_runs/final_import_grid_100_fp32/comparison_test_results.csv)
