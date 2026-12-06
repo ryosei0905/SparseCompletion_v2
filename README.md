@@ -2,6 +2,35 @@
 
 [日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
+## 学習手順 / How to train
+
+PowerShellでリポジトリを開き、下表から実験ブランチに切り替えます。各READMEにCUDA環境、共有データ、必要な対照重み、事前確認、起動、再開方法を記載しています。新しい環境では、移入元ブランチのGT/rawから始め、後続の比較に必要な保存済み対照を準備します。
+
+Open the repository in PowerShell and switch to the experiment branch below. Each README lists the CUDA environment, shared data, required controls, preflight, launch, and resume steps. On a fresh workspace, start with imported GT/raw and prepare the saved controls required by later experiments.
+
+```powershell
+git fetch origin
+git switch 2026-12-01-import-godofinvoker44-main
+if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/raw }
+```
+
+| 実験 / Experiment | 起動ファイル / Launcher |
+| --- | --- |
+| [移入元の基準学習 / Imported baseline](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main#学習手順--how-to-train) | `START_FINAL_BASELINE.cmd` |
+| [bbox・高さの補助タスク比較 / Auxiliary-task ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1#学習手順--how-to-train) | `START_AUX_ABLATION.cmd` |
+| [学習時のデータ拡張 / Training augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1#学習手順--how-to-train) | `START_AUGMENTATION.cmd` |
+| [ImVisible信号識別 v1 / ImVisible signal V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
+| [ImVisible信号識別 v2 / ImVisible signal V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
+| [4点＋補助損失 / Four points with auxiliary losses](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#学習手順--how-to-train) | `START_ANGLE_FOUR_POINT.cmd` |
+| [2中点・直接角度 / Native midpoints and angle](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1#学習手順--how-to-train) | `START_ANGLE_NATIVE.cmd` |
+| [旧4点＋補助損失 / Historical four-point study](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height#学習手順--how-to-train) | `START_ANGLE_FOUR_POINT.cmd` |
+| [旧2中点・直接角度 / Historical native geometry](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height#学習手順--how-to-train) | `START_ANGLE_NATIVE.cmd` |
+| [格子ヘッド / Spatial-grid head](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v1#学習手順--how-to-train) | `START_ANGLE_SPATIAL_GRID.cmd` |
+
+起動コマンドは切り替えたブランチで実行します。学習中の切り替えは避け、中断した場合は同じブランチ・同じコマンドで再開してください。
+
+Run the launcher from the selected branch. Wait for active training before switching branches. Rerun the same command on the same branch to resume an interrupted run.
+
 ## 日本語の学習記録
 
 ### 目的
