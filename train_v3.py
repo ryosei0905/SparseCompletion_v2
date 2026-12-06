@@ -70,7 +70,10 @@ def train(cfg, *, resume=None, epoch_hook=None):
 
     torch.manual_seed(cfg["seed"])
     model = MultiTaskNet(encoder_name=cfg["encoder_name"], pretrained=cfg["pretrained"] and resume is None,
-                         max_objects=cfg["max_objects"], geometry_representation=geometry_mode).to(device)
+                         max_objects=cfg["max_objects"], geometry_representation=geometry_mode,
+                         **cfg.get("model_options", {})).to(device)
+    has_bbox = hasattr(model, "bbox_head")
+    has_height = hasattr(model, "height_head")
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
@@ -123,7 +126,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
             if use_det:
                 l_obj, l_bbox, l_kpt, l_light, _, _, iou = detection_loss(
                     out, batch, cfg["w_bbox_l1"], cfg["w_bbox_ciou"])
-                l_h = height_loss(out, batch)
+                l_h = height_loss(out, batch) if has_height else l_obj.new_zeros(())
                 loss = (loss + cfg["w_obj"] * l_obj + cfg["w_bbox"] * l_bbox + cfg["w_kpt"] * l_kpt
                         + cfg["w_light"] * l_light + cfg["w_height"] * l_h)
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
@@ -157,14 +160,16 @@ def train(cfg, *, resume=None, epoch_hook=None):
         sec = time.time() - t0
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
               + (f" kpt {row['kpt']:.4f}" if use_det and geometry_mode == "four-point" else "")
-              + (f" iou {row['iou']:.3f}" if use_det else "")
-              + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f} IoU {val['mean_iou']:.3f}"
+              + (f" iou {row['iou']:.3f}" if use_det and has_bbox else "")
+              + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
+              + (f" IoU {val['mean_iou']:.3f}" if has_bbox else "")
               + (f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f}"
                  if geometry_mode == "four-point" else "")
               + f" | {sec:.0f}s", flush=True)
-        log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"], row["iou"],
+        log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"] if has_bbox else None,
+                        row["iou"] if has_bbox else None,
                         row["kpt"] if geometry_mode == "four-point" else None,
-                        row["light"], row["height"], opt.param_groups[0]["lr"], int(use_det)]
+                        row["light"], row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
                        + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)]
                        + [row[f"geometry_{key}"] for key in geometry_weights])
         log_f.flush()

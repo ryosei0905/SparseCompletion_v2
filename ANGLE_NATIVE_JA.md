@@ -1,3 +1,13 @@
+# 現行の学習手順
+
+[日英README](README.md) は、bbox・高さなしの `main-only` を対照とする現在の仕様を記載しています。
+
+- 起動は `START_ANGLE_NATIVE.cmd`。 `--verify` で学習を開始せずに照合できます。
+- 保存先は `.local/angle_native_geometry_main_only_v1/` です。
+
+<details>
+<summary>旧設定の手順（bbox・高さあり）</summary>
+
 # 4点を出力しない角度学習の比較
 
 移入元のEfficientNet-B0と既存の深度・信号・横断歩道の有無・bbox・カメラ高さを維持し、4点回帰の出力と座標損失を外す。4点のアノテーションから手前・奥の中点を作り、真値に使用する。ImVisible追加と画像拡張は使わない。
@@ -27,3 +37,5 @@
 同じ自前テスト1,074枚で、移入元の4点のみと前ブランチの4点＋角度損失を対照にする。共通の角度MAEと、正解の中点間の長さが32 px未満、32〜64 px未満、64 px以上のMAE・P90・件数を比較する。中点位置は出力がある構成のみ集計し、両方の出力を持つ構成では直接角度と中点由来の角度を併記する。信号のクラス別指標、2〜5 m深度RMSE、横断歩道の有無も比較する。
 
 `.local/angle_native_geometry_v1/<条件>/` に各構成の重みと評価を保存し、同じseedの移入元との差を `comparison.csv` と `comparison.json` に書き出す。
+
+</details>

@@ -160,7 +160,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
                 batch[k] = batch[k].to(device)
         out = model(batch["image"])
         B = batch["image"].shape[0]
-        height_errors.extend((out['log_height'].float().exp()-batch['height_cm']).abs().flatten().cpu().tolist())
+        if "log_height" in out:
+            height_errors.extend((out['log_height'].float().exp()-batch['height_cm']).abs().flatten().cpu().tolist())
         predicted=out['objectness'].sigmoid()>=.5;target=batch['obj_mask']>.5
         object_cm+=torch.tensor([(predicted&target).sum().item(),(predicted&~target).sum().item(),(~predicted&target).sum().item(),(~predicted&~target).sum().item()])
 
@@ -182,8 +183,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
 
         # ---- bbox ----
         slot = batch["obj_mask"] > 0.5
-        iou = box_iou(cxcywh_to_xyxy(out["bbox"]), cxcywh_to_xyxy(batch["bbox"]))
-        iou_sum += iou[slot].sum().item(); iou_n += slot.sum().item()
+        if "bbox" in out:
+            iou = box_iou(cxcywh_to_xyxy(out["bbox"]), cxcywh_to_xyxy(batch["bbox"]))
+            iou_sum += iou[slot].sum().item(); iou_n += slot.sum().item()
 
         # ---- light (confusion matrix) ----
         pl = out["light"].argmax(1).cpu(); gl = batch["light"].cpu()
@@ -227,7 +229,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     for z in zlabels:
         for k in ["RMSE", "delta1", "AbsRel"]:
             res[f"{z}_{k}"] = zsum[z][k] / zn[z] if zn[z] else float("nan")
-    res["mean_iou"] = iou_sum / max(iou_n, 1)
+    if hasattr(model, "bbox_head"):
+        res["mean_iou"] = iou_sum / max(iou_n, 1)
     tot = light_cm.sum().item()
     res["light_acc"] = light_cm.diag().sum().item() / max(tot, 1)
     recalls = [light_cm[i, i].item() / light_cm[i].sum().item()
@@ -278,8 +281,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
             res[f"kpt_px_{nm}"] = corner_sum[i].item() / max(n_obj, 1)
         res["kpt_pck10"] = pck / max(kn, 1)
         res["kpt_spread"] = spread_sum / max(spread_n, 1)
-    res['height_mae_cm']=sum(height_errors)/max(len(height_errors),1)
-    res['height_rmse_cm']=(sum(e*e for e in height_errors)/max(len(height_errors),1))**.5
+    if hasattr(model, "height_head"):
+        res['height_mae_cm']=sum(height_errors)/max(len(height_errors),1)
+        res['height_rmse_cm']=(sum(e*e for e in height_errors)/max(len(height_errors),1))**.5
     tp,fp,fn,tn=object_cm.tolist()
     res.update(objectness_tp=tp,objectness_fp=fp,objectness_fn=fn,objectness_tn=tn,
                objectness_precision=tp/max(tp+fp,1),objectness_recall=tp/max(tp+fn,1),objectness_f1=2*tp/max(2*tp+fp+fn,1))
@@ -306,9 +310,12 @@ def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations
                          max_objects=max_objects, kpt_order=info["kpt_order"],
                          return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
                          return_raw_order=geometry_breakdown and split == "test" and info["kpt_order"] == "canonical")
+    state = torch.load(path, map_location="cpu", weights_only=True)
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
-                         max_objects=max_objects, geometry_representation=geometry_representation).to(device)
-    model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
+                         max_objects=max_objects, predict_bbox="bbox_head.weight" in state,
+                         predict_height="height_head.weight" in state,
+                         geometry_representation=geometry_representation).to(device)
+    model.load_state_dict(state)
     res = evaluate_model(model, ds, device, num_workers=num_workers,
                          include_test_metrics=split == "test", final_breakdown=final_breakdown,
                          geometry_breakdown=geometry_breakdown)

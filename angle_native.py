@@ -11,7 +11,7 @@ import angle_four_point as four
 import final_baseline as baseline
 
 
-OUTPUT = baseline.ROOT / ".local/angle_native_geometry_v1"
+OUTPUT = baseline.ROOT / ".local/angle_native_geometry_main_only_v1"
 CONDITIONS = ("gt/raw", "pseudo/raw")
 PARENT_PROFILE = "four-point-plus-angle"
 SOURCES = (*four.EXTRA_SOURCES, "angle_native.py")
@@ -40,7 +40,7 @@ def saved_parent(condition, dataset, reference_hash, teacher_hash):
         return None
     lock = baseline.read_json(folder / "selection_lock.json")
     protocol = baseline.read_json(folder / "protocol.json")
-    expected = dict(dataset=dataset, geometry_weights=four.PROFILES["angle"], reference_lock_sha256=reference_hash,
+    expected = dict(dataset=dataset, model_options=four.MODEL_OPTIONS, geometry_weights=four.PROFILES["angle"], reference_lock_sha256=reference_hash,
                     teacher_coverage_sha256=teacher_hash if condition.startswith("pseudo/") else None,
                     epochs=baseline.EPOCHS, seeds=list(baseline.SEEDS), precision="FP32",
                     batch_size=baseline.BASE_CFG["batch_size"], torch_version=str(torch.__version__))
@@ -67,7 +67,8 @@ def run_condition(condition, profiles, rows, coco, dataset, control, reference, 
             continue
         csv_path = baseline.prepare_run(
             folder, rows, dataset, extra_sources=SOURCES, depth_source=source, kpt_order=order,
-            geometry_representation=profile, geometry_weights=weights, control_commit=four.CONTROL_REVISION,
+            geometry_representation=profile, geometry_weights=weights,
+            model_options=four.MODEL_OPTIONS, control_commit=four.CONTROL_REVISION,
             reference_lock_sha256=reference_hash, teacher_coverage_sha256=teacher_hash if source == "pseudo" else None,
         )
         if finished:
@@ -76,7 +77,7 @@ def run_condition(condition, profiles, rows, coco, dataset, control, reference, 
             print(f"Training {profile} | {condition}", flush=True)
             runs = {seed: baseline.train_seed(seed, csv_path, coco, output_root=folder,
                                              depth_source=source, kpt_order=order, geometry_weights=weights,
-                                             geometry_representation=profile) for seed in baseline.SEEDS}
+                                             geometry_representation=profile, model_options=four.MODEL_OPTIONS) for seed in baseline.SEEDS}
             baseline.finalize(runs, csv_path, coco, output_root=folder, reference=reference,
                               reference_hash=reference_hash, geometry_breakdown=True,
                               geometry_representation=profile)
@@ -107,7 +108,7 @@ def main():
     if args.verify:
         parent = [condition for condition in conditions if saved_parent(condition, dataset, reference_hash, teacher_hash)]
         print(json.dumps(dict(dataset=dataset, profiles={p: four.PROFILES[p] for p in profiles},
-                              conditions=conditions, new_runs=len(profiles) * len(conditions) * len(baseline.SEEDS),
+                              conditions=conditions, model_options=four.MODEL_OPTIONS, new_runs=len(profiles) * len(conditions) * len(baseline.SEEDS),
                               saved_four_point_angle_controls=parent, seeds=baseline.SEEDS, epochs=baseline.EPOCHS,
                               precision="FP32", batch_size=baseline.BASE_CFG["batch_size"],
                               teacher_coverage_sha256=teacher_hash, cuda_available=torch.cuda.is_available()), indent=2))
@@ -120,7 +121,7 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with FileLock(str(OUTPUT / "run.lock"), timeout=0):
         for condition in conditions:
-            run_condition(condition, profiles, rows if condition == "gt/raw" else grid_rows, coco, dataset,
+            run_condition(condition, profiles, grid_rows if condition.startswith("pseudo/") else rows, coco, dataset,
                           controls[condition], reference, reference_hash, teacher_hash)
 
 
