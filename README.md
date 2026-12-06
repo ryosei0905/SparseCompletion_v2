@@ -4,23 +4,91 @@
 
 ## 日本語の学習記録
 
+### 目的
+
+目視済みImVisibleの赤・青を信号教師として追加すると、単一マルチタスクモデルの自前・外部画像での識別が改善するかを測る。
+
+### どんな学習を行ったか
+
 [補助タスク検証](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1)の、bboxなし・高さなし・拡張なしの `main-only` を対照にした。自前の `final` 32枚で単眼深度、信号、横断歩道の有無と4点を学習する。
 
 6エポック目から、目視済みImVisibleの赤853枚・青1,332枚の訓練分から各8枚を選び、同じ更新に加えた。外部画像は共通エンコーダーと信号ヘッドを通し、信号3クラスの交差エントロピーだけを係数0.5で加えた。外部処理中のBatchNorm移動統計は固定した。
 
-**実行済み**はGT/rawとpseudo/rawの各3 seedで6試行。自前 `final` テスト1,074枚とImVisibleテスト1,044枚は別に評価した。自前のGT/rawでは信号macro F1が0.9057→0.8999、Green再現率が78.57%→76.19%。
+**実行済み**はGT/rawとpseudo/rawの各3 seedで6試行。自前 `final` テスト1,074枚とImVisibleテスト1,044枚は別に評価した。
 
 共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
 
+### 結果
+
+同じ `final` テストにおけるseed 42・43・44の平均。―は対象の出力や指標がないことを示す。
+
+| 条件 | 構成 | 2中点角度MAE (°) | 2–5 m RMSE (m) | 信号macro F1 |
+| --- | --- | --- | --- | --- |
+| gt/raw | final-only | 13.534 | 0.745 | 0.9057 |
+| gt/raw | imvisible-red-green | 13.995 | 0.718 | 0.8999 |
+| pseudo/raw | final-only | 9.386 | 1.401 | 0.9410 |
+| pseudo/raw | imvisible-red-green | 10.087 | 1.405 | 0.9343 |
+
+信号のクラス別指標。Pは適合率、Rは再現率。自前 `final` 1,074枚と外部ImVisible 1,044枚を別に評価した。
+
+| 条件 | テスト | 構成 | 信号macro F1 | 無点灯 P / R / F1 | 赤 P / R / F1 | 青 P / R / F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | final | final-only | 0.9057 | 0.9800 / 0.9951 / 0.9875 | 0.9320 / 0.8354 / 0.8809 | 0.9268 / 0.7857 / 0.8487 |
+| gt/raw | final | imvisible-red-green | 0.8999 | 0.9779 / 0.9940 / 0.9859 | 0.9359 / 0.8354 / 0.8827 | 0.9145 / 0.7619 / 0.8312 |
+| gt/raw | imvisible | final-only | 0.5419 | 0.5416 / 0.8190 / 0.6515 | 0.5237 / 0.6257 / 0.5683 | 0.8973 / 0.2675 / 0.4061 |
+| gt/raw | imvisible | imvisible-red-green | 0.5039 | 0.9524 / 0.0302 / 0.0584 | 0.4344 / 0.9795 / 0.6018 | 0.7637 / 0.9632 / 0.8515 |
+| pseudo/raw | final | final-only | 0.9410 | 0.9851 / 0.9947 / 0.9899 | 0.9676 / 0.8642 / 0.9129 | 0.9298 / 0.9127 / 0.9201 |
+| pseudo/raw | final | imvisible-red-green | 0.9343 | 0.9844 / 0.9954 / 0.9899 | 0.9641 / 0.8724 / 0.9158 | 0.9334 / 0.8651 / 0.8972 |
+| pseudo/raw | imvisible | final-only | 0.5874 | 0.5400 / 0.8643 / 0.6638 | 0.6554 / 0.6134 / 0.6283 | 0.8843 / 0.3211 / 0.4702 |
+| pseudo/raw | imvisible | imvisible-red-green | 0.5713 | 0.9773 / 0.1262 / 0.2157 | 0.4719 / 0.9822 / 0.6375 | 0.7711 / 0.9754 / 0.8607 |
+
+### 考察
+
+ImVisibleでは両条件でGreen再現率が大きく上がった。同時にNo-LightのF1が大きく下がり、外部macro F1は両条件で低下した。自前テストのmacro F1とGreen再現率にも改善は見られなかった。この偏りを確認したため、v2では無点灯も含むように外部バッチの構成を変更した。
+
 ## Training summary in English
+
+### Purpose
+
+Measure how adding manually reviewed Red and Green ImVisible supervision affects signal recognition on in-house and external images within the same multitask model.
+
+### Training
 
 The unaugmented, bbox-free, height-free `main-only` variant from the [auxiliary-task ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) was the control. Each update uses 32 in-house `final` images to learn depth, signal state, crosswalk presence, and four corners.
 
 Starting at epoch 6, each update also samples eight Red and eight Green images from 853 Red and 1,332 Green manually reviewed ImVisible training examples. External images run through the shared encoder and signal head and contribute only three-class signal cross-entropy with weight 0.5. BatchNorm running statistics are fixed during the external pass.
 
-**Completed** six runs in GT/raw and pseudo/raw across three seeds each. The 1,074-image `final` test and 1,044-image ImVisible test were scored separately. In GT/raw on the in-house test, signal macro F1 changed from 0.9057 to 0.8999 and Green recall from 78.57% to 76.19%.
+**Completed** six runs in GT/raw and pseudo/raw across three seeds each. The 1,074-image `final` test and 1,044-image ImVisible test were scored separately.
 
 All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+### Results
+
+Mean over seeds 42, 43, and 44 on the same final test split. A dash marks an unavailable output or metric.
+
+| Condition | Profile | Midpoint angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 |
+| --- | --- | --- | --- | --- |
+| gt/raw | final-only | 13.534 | 0.745 | 0.9057 |
+| gt/raw | imvisible-red-green | 13.995 | 0.718 | 0.8999 |
+| pseudo/raw | final-only | 9.386 | 1.401 | 0.9410 |
+| pseudo/raw | imvisible-red-green | 10.087 | 1.405 | 0.9343 |
+
+Per-class signal metrics. P stands for precision and R for recall. The in-house final split (1,074 images) and ImVisible (1,044 images) are scored separately.
+
+| Condition | Test | Profile | Signal macro F1 | No-Light P / R / F1 | Red P / R / F1 | Green P / R / F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | final | final-only | 0.9057 | 0.9800 / 0.9951 / 0.9875 | 0.9320 / 0.8354 / 0.8809 | 0.9268 / 0.7857 / 0.8487 |
+| gt/raw | final | imvisible-red-green | 0.8999 | 0.9779 / 0.9940 / 0.9859 | 0.9359 / 0.8354 / 0.8827 | 0.9145 / 0.7619 / 0.8312 |
+| gt/raw | imvisible | final-only | 0.5419 | 0.5416 / 0.8190 / 0.6515 | 0.5237 / 0.6257 / 0.5683 | 0.8973 / 0.2675 / 0.4061 |
+| gt/raw | imvisible | imvisible-red-green | 0.5039 | 0.9524 / 0.0302 / 0.0584 | 0.4344 / 0.9795 / 0.6018 | 0.7637 / 0.9632 / 0.8515 |
+| pseudo/raw | final | final-only | 0.9410 | 0.9851 / 0.9947 / 0.9899 | 0.9676 / 0.8642 / 0.9129 | 0.9298 / 0.9127 / 0.9201 |
+| pseudo/raw | final | imvisible-red-green | 0.9343 | 0.9844 / 0.9954 / 0.9899 | 0.9641 / 0.8724 / 0.9158 | 0.9334 / 0.8651 / 0.8972 |
+| pseudo/raw | imvisible | final-only | 0.5874 | 0.5400 / 0.8643 / 0.6638 | 0.6554 / 0.6134 / 0.6283 | 0.8843 / 0.3211 / 0.4702 |
+| pseudo/raw | imvisible | imvisible-red-green | 0.5713 | 0.9773 / 0.1262 / 0.2157 | 0.4719 / 0.9822 / 0.6375 | 0.7711 / 0.9754 / 0.8607 |
+
+### Interpretation
+
+On ImVisible, Green recall rose sharply in both conditions, while No-Light F1 and external macro F1 fell. In-house macro F1 and Green recall also fell. This class-specific trade-off motivated the revised external batch that includes No-Light in V2.
 
 ## 起動と評価記録 / Launcher and results
 
