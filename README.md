@@ -4,23 +4,99 @@
 
 ## 日本語の学習記録
 
+### 目的
+
+移入元の4点出力を維持したまま、手前・奥の中点座標と中心線角度の補助損失が、角度推定にどう寄与するかを切り分ける。
+
+### どんな学習を行ったか
+
 [移入元の再学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main)と同じ出力を使い、4点座標損失（重み5）を全構成で維持した。単眼深度、信号、横断歩道の有無、bbox、高さも学習する。
 
 end-point 0・1とstart-point 2・3の各平均から2中点を作る。追加の教師は、2中点座標のL1損失（`midpoint`、重み1.0）、2中点を結ぶ線の倍角による180°周期の方向損失（`angle`、重み0.1）、または両方（`midpoint-angle`）。損失は6エポック目から加え、推論時の出力は移入元と共通。
 
-**実行済み**はGT/raw・pseudo/rawの各3構成×3 seed、計18試行。canonicalの2条件は指定可能。拡張・ImVisibleは使っていない。GT/rawのテストでは、角度損失のみの追加で角度MAEが13.719→11.612°。全長平均に加え、正解の中心線長32 px未満・32〜64 px未満・64 px以上の成績を記録した。
+**実行済み**はGT/raw・pseudo/rawの各3構成×3 seed、計18試行。canonicalの2条件は指定可能。拡張・ImVisibleは使っていない。
 
 共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
 
+### 結果
+
+同じ `final` テストにおけるseed 42・43・44の平均。―は対象の出力や指標がないことを示す。
+
+| 条件 | 構成 | 2中点角度MAE (°) | 2–5 m RMSE (m) | 信号macro F1 | 32 px以上の角度MAE (°) | 4点誤差 (px) | 2中点の位置誤差 (px) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | four-point-only | 13.719 | 0.723 | 0.9014 | 11.851 | 43.40 | 35.56 |
+| gt/raw | midpoint | 12.537 | 0.729 | 0.8941 | 10.864 | 40.37 | 33.70 |
+| gt/raw | angle | 11.612 | 0.738 | 0.9055 | 10.179 | 40.18 | 33.57 |
+| gt/raw | midpoint-angle | 12.074 | 0.734 | 0.9055 | 10.489 | 39.94 | 33.04 |
+| pseudo/raw | four-point-only | 8.836 | 1.395 | 0.9264 | 7.185 | 29.10 | 23.81 |
+| pseudo/raw | midpoint | 8.696 | 1.392 | 0.9372 | 7.260 | 29.20 | 23.30 |
+| pseudo/raw | angle | 8.117 | 1.398 | 0.9431 | 6.421 | 29.49 | 23.46 |
+| pseudo/raw | midpoint-angle | 8.453 | 1.365 | 0.9354 | 6.892 | 29.41 | 23.45 |
+
+各セルは角度のMAE／P90（°）。長さ帯の対象数は順に68・141・577物体。P90は各seedの90パーセンタイルを平均した。
+
+| 条件 | 構成 | 角度の算出方法 | <32 px MAE / P90 | 32–<64 px MAE / P90 | ≥64 px MAE / P90 |
+| --- | --- | --- | --- | --- | --- |
+| gt/raw | four-point-only | 2中点由来 | 33.44 / 72.99 | 16.07 / 37.30 | 10.82 / 25.87 |
+| gt/raw | midpoint | 2中点由来 | 30.20 / 72.73 | 16.49 / 45.90 | 9.49 / 22.55 |
+| gt/raw | angle | 2中点由来 | 26.74 / 66.16 | 13.96 / 31.32 | 9.26 / 20.32 |
+| gt/raw | midpoint-angle | 2中点由来 | 28.81 / 72.12 | 15.28 / 40.85 | 9.32 / 20.86 |
+| pseudo/raw | four-point-only | 2中点由来 | 26.27 / 65.34 | 11.59 / 29.16 | 6.11 / 12.25 |
+| pseudo/raw | midpoint | 2中点由来 | 23.86 / 54.77 | 11.79 / 31.50 | 6.15 / 12.34 |
+| pseudo/raw | angle | 2中点由来 | 26.03 / 67.24 | 9.94 / 24.08 | 5.56 / 11.37 |
+| pseudo/raw | midpoint-angle | 2中点由来 | 24.94 / 60.65 | 10.45 / 22.88 | 6.02 / 11.71 |
+
+### 考察
+
+全体の2中点角度MAEは、GT/raw・pseudo/rawともに角度損失だけの追加が最小だった。GT/rawは基準から約2.11°、pseudo/rawは約0.72°改善した。pseudo/rawの32 px未満では中点損失だけが最小で、全体の順位と異なる。補助損失は既存の4点から計算でき、推論時の出力は増えない。GT/rawでは近距離RMSEが0.723→0.738 mとやや増えたため、採用は3タスクの指標で判断する。
+
 ## Training summary in English
+
+### Purpose
+
+Isolate the contributions of midpoint-coordinate and centerline-angle supervision while retaining the imported four-corner output.
+
+### Training
 
 All variants retain the outputs of the [retrained import](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main) and the four-corner coordinate loss (weight 5). Depth, traffic signal state, crosswalk presence, bbox, and camera height are still trained.
 
 The midpoints are the averages of end points 0 and 1 and start points 2 and 3. The added loss is midpoint coordinate L1 (weight 1.0), the doubled-angle direction loss for a 180°-periodic line (weight 0.1), or both. Auxiliary losses begin at epoch 6 and use the original annotations. Inference outputs are shared with the import.
 
-**Completed** 18 runs across three added-loss profiles, GT/raw and pseudo/raw, and three seeds. Both canonical conditions are selectable. The runs use the original `final` images. For GT/raw, adding only the angle loss reduced test angle MAE from 13.719° to 11.612°. Results include ground-truth centerline length bands below 32 px, 32 to under 64 px, and 64 px or longer.
+**Completed** 18 runs across three added-loss profiles, GT/raw and pseudo/raw, and three seeds. Both canonical conditions are selectable. The runs use the original `final` images.
 
 All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+### Results
+
+Mean over seeds 42, 43, and 44 on the same final test split. A dash marks an unavailable output or metric.
+
+| Condition | Profile | Midpoint angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 | Angle MAE at ≥32 px (°) | Corner error (px) | Midpoint position error (px) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | four-point-only | 13.719 | 0.723 | 0.9014 | 11.851 | 43.40 | 35.56 |
+| gt/raw | midpoint | 12.537 | 0.729 | 0.8941 | 10.864 | 40.37 | 33.70 |
+| gt/raw | angle | 11.612 | 0.738 | 0.9055 | 10.179 | 40.18 | 33.57 |
+| gt/raw | midpoint-angle | 12.074 | 0.734 | 0.9055 | 10.489 | 39.94 | 33.04 |
+| pseudo/raw | four-point-only | 8.836 | 1.395 | 0.9264 | 7.185 | 29.10 | 23.81 |
+| pseudo/raw | midpoint | 8.696 | 1.392 | 0.9372 | 7.260 | 29.20 | 23.30 |
+| pseudo/raw | angle | 8.117 | 1.398 | 0.9431 | 6.421 | 29.49 | 23.46 |
+| pseudo/raw | midpoint-angle | 8.453 | 1.365 | 0.9354 | 6.892 | 29.41 | 23.45 |
+
+Cells report angle MAE / P90 in degrees. The bands contain 68, 141, and 577 objects. P90 is averaged across seed-specific 90th percentiles.
+
+| Condition | Profile | Angle output | <32 px MAE / P90 | 32–<64 px MAE / P90 | ≥64 px MAE / P90 |
+| --- | --- | --- | --- | --- | --- |
+| gt/raw | four-point-only | Midpoint-derived | 33.44 / 72.99 | 16.07 / 37.30 | 10.82 / 25.87 |
+| gt/raw | midpoint | Midpoint-derived | 30.20 / 72.73 | 16.49 / 45.90 | 9.49 / 22.55 |
+| gt/raw | angle | Midpoint-derived | 26.74 / 66.16 | 13.96 / 31.32 | 9.26 / 20.32 |
+| gt/raw | midpoint-angle | Midpoint-derived | 28.81 / 72.12 | 15.28 / 40.85 | 9.32 / 20.86 |
+| pseudo/raw | four-point-only | Midpoint-derived | 26.27 / 65.34 | 11.59 / 29.16 | 6.11 / 12.25 |
+| pseudo/raw | midpoint | Midpoint-derived | 23.86 / 54.77 | 11.79 / 31.50 | 6.15 / 12.34 |
+| pseudo/raw | angle | Midpoint-derived | 26.03 / 67.24 | 9.94 / 24.08 | 5.56 / 11.37 |
+| pseudo/raw | midpoint-angle | Midpoint-derived | 24.94 / 60.65 | 10.45 / 22.88 | 6.02 / 11.71 |
+
+### Interpretation
+
+Adding only the angle loss gave the lowest overall midpoint-derived angle MAE in both GT/raw and pseudo/raw, improving on the control by about 2.11° and 0.72°, respectively. In the pseudo/raw under-32-px band, midpoint loss alone performed best. The added supervision uses the existing corners and adds no inference output. GT/raw near-range RMSE increased from 0.723 to 0.738 m, so the three tasks should be considered together.
 
 ## 起動と評価記録 / Launcher and results
 
