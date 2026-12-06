@@ -2,9 +2,9 @@
 
 **旧実験アーカイブ / Historical experiment archive**
 
-bbox・カメラ高さありで実施した旧実験のコード、学習条件、結果を保存しています。現行のbbox・高さなしの実験は [v1ブランチ](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1) にあります。
+bbox・カメラ高さありで実施した旧実験のコード、学習条件、結果を保存しています。現行のbbox・高さなしの実験は [v1ブランチ](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1) にあります。
 
-This branch preserves the old code, protocol, and results with bounding-box and camera-height supervision. The current comparison lives on the [v1 branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1).
+This branch preserves the old code, protocol, and results with bounding-box and camera-height supervision. The current comparison lives on the [v1 branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1).
 
 [旧評価結果・選定記録・学習曲線 / Historical test results, checkpoint selection, and validation history](reports/final_runs/angle_four_point_v1/)
 
