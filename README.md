@@ -17,7 +17,7 @@
 
 ### 結果
 
-bbox・高さなしの再学習結果は未取得。比較表と選定重みは `.local/angle_native_geometry_main_only_v1/` に出力する。bbox・高さありの実験結果は [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2) に保存した。
+bbox・高さなしの再学習結果は未取得。比較表と選定重みは `.local/angle_native_geometry_main_only_v1/` に出力する。bbox・高さありの実験結果は [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height) に保存した。
 
 ### 考察
 
@@ -38,7 +38,7 @@ Compare angle supervision and outputs on the [main-only control](https://github.
 
 ### Results
 
-Results under the unified setup are pending. Comparisons and selected weights will be written to `.local/angle_native_geometry_main_only_v1/`. The results with bbox and camera height are available in [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2).
+Results under the unified setup are pending. Comparisons and selected weights will be written to `.local/angle_native_geometry_main_only_v1/`. The results with bbox and camera height are available in [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height).
 
 ### Interpretation
 
