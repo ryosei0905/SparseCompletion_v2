@@ -4,17 +4,51 @@
 
 ## 日本語の学習記録
 
+### 目的
+
+同じ `final` データで移入元の性能を測り直し、後続の比較に使う基準を作る。深度教師と4点の並べ方が、角度・信号・深度の成績にそれぞれどう関わるかも調べる。
+
+### どんな学習を行ったか
+
 移入元コミット `8230541` のEfficientNet-B0＋UNet深度デコーダーを引き継ぎ、`final` で再学習した。1つのモデルで単眼深度、歩行者信号3クラス、横断歩道の有無・bbox・4点座標、カメラ高さを学習する。角度は手前・奥の中点からテスト時に算出する。
 
 センサー深度のGTと、Depth Anything V2 Largeの出力をセンサー値で画像ごとに校正したpseudoを比較した。点順はアノテーションの名前順を使う `raw` と、画像上の左上・右上・左下・右下に並べる `canonical` を比較した。画像拡張とImVisible追加は行っていない。
 
 最初の5エポックは深度のみを学習し、6エポック目から各タスクを共同学習した。AdamW、OneCycleLR、最大学習率0.003、深度損失SoftDeltaを使用した。検証・テストの深度教師は全条件でセンサー実測値。
 
-**実行済み**はGT/raw・GT/canonical・pseudo/raw・pseudo/canonicalの4条件×3 seedで12試行。GT/rawの100エポック目の検証値の3 seed平均を、以降の実験に共通する重み選定の基準値とした。テストの3 seed平均で、GT/rawは角度13.719°・2〜5 m深度RMSE 0.723 m、pseudo/rawは角度8.836°・1.395 m。
+**実行済み**はGT/raw・GT/canonical・pseudo/raw・pseudo/canonicalの4条件×3 seedで12試行。GT/rawの100エポック目の検証値の3 seed平均を、以降の実験に共通する重み選定の基準値とした。
 
 共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
 
+### 結果
+
+同じ `final` テストにおけるseed 42・43・44の平均。―は対象の出力や指標がないことを示す。
+
+| 条件 | 深度RMSE (m) | 2中点角度MAE (°) | 2–5 m RMSE (m) | 信号macro F1 | 32 px以上の角度MAE (°) |
+| --- | --- | --- | --- | --- | --- |
+| gt/raw | 2.824 | 13.719 | 0.723 | 0.9014 | 11.851 |
+| gt/canonical | 2.752 | 14.673 | 0.726 | 0.9016 | 13.137 |
+| pseudo/raw | 2.266 | 8.836 | 1.395 | 0.9264 | 7.185 |
+| pseudo/canonical | 2.281 | 11.434 | 1.389 | 0.9369 | 9.596 |
+
+| 条件 | 4点誤差 (px) | bbox IoU | 高さMAE (cm) | 横断歩道の有無 F1 |
+| --- | --- | --- | --- | --- |
+| gt/raw | 43.40 | 0.4893 | 14.08 | 0.9210 |
+| gt/canonical | 39.23 | 0.5099 | 13.19 | 0.9176 |
+| pseudo/raw | 29.10 | 0.6363 | 12.56 | 0.9424 |
+| pseudo/canonical | 29.59 | 0.5945 | 13.15 | 0.9301 |
+
+### 考察
+
+GT/rawは2〜5 mの深度RMSEが4条件で最小だった。pseudo/rawは全距離RMSEと角度MAEが最小で、pseudo/canonicalは信号macro F1が最も高かった。深度の比較では評価距離帯で傾向が変わる。以降の多タスク比較では、近距離深度を優先するGT/rawを主な基準とし、pseudo/rawの角度改善も別に記録する。
+
 ## Training summary in English
+
+### Purpose
+
+Re-establish the imported model's performance on the fixed `final` split and define the control for later experiments. Measure how depth supervision and keypoint ordering relate to angle, signal, and depth performance.
+
+### Training
 
 We retrained the EfficientNet-B0 and UNet depth decoder from upstream commit `8230541` on `final`. A single model learns monocular depth, three pedestrian signal classes, crosswalk presence, bounding boxes, four corner coordinates, and camera height. Test-time orientation is computed from the near and far midpoints.
 
@@ -22,9 +56,31 @@ We crossed two depth targets with two corner orders. GT uses sensor depth. Pseud
 
 The first five epochs trained depth only. Joint training began at epoch 6, using AdamW, OneCycleLR with a peak learning rate of 0.003, and the SoftDelta depth loss. Validation and test depth are scored against sensor readings in every condition.
 
-**Completed** all four conditions with three seeds each, for 12 runs. The mean validation metrics of the three GT/raw runs at epoch 100 define the shared checkpoint-selection reference. Mean test orientation MAE and 2–5 m depth RMSE were 13.719° and 0.723 m for GT/raw, and 8.836° and 1.395 m for pseudo/raw.
+**Completed** all four conditions with three seeds each, for 12 runs. The mean validation metrics of the three GT/raw runs at epoch 100 define the shared checkpoint-selection reference.
 
 All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+### Results
+
+Mean over seeds 42, 43, and 44 on the same final test split. A dash marks an unavailable output or metric.
+
+| Condition | Depth RMSE (m) | Midpoint angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 | Angle MAE at ≥32 px (°) |
+| --- | --- | --- | --- | --- | --- |
+| gt/raw | 2.824 | 13.719 | 0.723 | 0.9014 | 11.851 |
+| gt/canonical | 2.752 | 14.673 | 0.726 | 0.9016 | 13.137 |
+| pseudo/raw | 2.266 | 8.836 | 1.395 | 0.9264 | 7.185 |
+| pseudo/canonical | 2.281 | 11.434 | 1.389 | 0.9369 | 9.596 |
+
+| Condition | Corner error (px) | BBox IoU | Height MAE (cm) | Presence F1 |
+| --- | --- | --- | --- | --- |
+| gt/raw | 43.40 | 0.4893 | 14.08 | 0.9210 |
+| gt/canonical | 39.23 | 0.5099 | 13.19 | 0.9176 |
+| pseudo/raw | 29.10 | 0.6363 | 12.56 | 0.9424 |
+| pseudo/canonical | 29.59 | 0.5945 | 13.15 | 0.9301 |
+
+### Interpretation
+
+GT/raw gave the lowest 2–5 m depth RMSE. Pseudo/raw had the lowest full-range RMSE and angle MAE, while pseudo/canonical had the highest signal macro F1. The depth comparison depends on the distance band. GT/raw is the primary control when near-range depth takes priority, with pseudo/raw retained as a separate angle reference.
 
 ## 起動と評価記録 / Launcher and results
 
