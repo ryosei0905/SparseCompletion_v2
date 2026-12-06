@@ -1,12 +1,35 @@
-# Zebra-Crossing Multi-Task Network: v3 Experiment Summary
+# 4点座標を維持した角度学習 / Angle supervision with four-corner outputs
 
-このブランチは、移入元の4点出力を維持して中点座標と中点角度の補助損失を比較します。[実験条件・起動方法](ANGLE_FOUR_POINT_JA.md)
+[日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
-最新版データで移入元の4条件（GT/pseudo × raw/canonical）を比較します。完了済みの `GT/raw` を再利用し、追加3条件を各100エポック・3 seed・FP32で実行できます。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
+## 日本語の学習記録
 
-[English](#english) | [日本語](#日本語)
+[移入元の再学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main)と同じ出力を使い、4点座標損失（重み5）を全構成で維持した。単眼深度、信号、横断歩道の有無、bbox、高さも学習する。
 
----
+end-point 0・1とstart-point 2・3の各平均から2中点を作る。追加の教師は、2中点座標のL1損失（`midpoint`、重み1.0）、2中点を結ぶ線の倍角による180°周期の方向損失（`angle`、重み0.1）、または両方（`midpoint-angle`）。損失は6エポック目から加え、推論時の出力は移入元と共通。
+
+**実行済み**はGT/raw・pseudo/rawの各3構成×3 seed、計18試行。canonicalの2条件は指定可能。拡張・ImVisibleは使っていない。GT/rawのテストでは、角度損失のみの追加で角度MAEが13.719→11.612°。全長平均に加え、正解の中心線長32 px未満・32〜64 px未満・64 px以上の成績を記録した。
+
+共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
+
+## Training summary in English
+
+All variants retain the outputs of the [retrained import](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main) and the four-corner coordinate loss (weight 5). Depth, traffic signal state, crosswalk presence, bbox, and camera height are still trained.
+
+The midpoints are the averages of end points 0 and 1 and start points 2 and 3. The added loss is midpoint coordinate L1 (weight 1.0), the doubled-angle direction loss for a 180°-periodic line (weight 0.1), or both. Auxiliary losses begin at epoch 6 and use the original annotations. Inference outputs are shared with the import.
+
+**Completed** 18 runs across three added-loss profiles, GT/raw and pseudo/raw, and three seeds. Both canonical conditions are selectable. The runs use the original `final` images. For GT/raw, adding only the angle loss reduced test angle MAE from 13.719° to 11.612°. Results include ground-truth centerline length bands below 32 px, 32 to under 64 px, and 64 px or longer.
+
+All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+## 起動と評価記録 / Launcher and results
+
+- [`START_ANGLE_FOUR_POINT.cmd`](START_ANGLE_FOUR_POINT.cmd) · [手順と詳細設定 / Detailed protocol and commands](ANGLE_FOUR_POINT_JA.md)
+- [集計 / Summary](reports/final_runs/angle_four_point_v1/gt_raw/comparison.csv) · [比較 1 / Comparison 1](reports/final_runs/angle_four_point_v1/pseudo_raw/comparison.csv)
+- [全実験一覧 / Experiment index](https://github.com/ryosei0905/SparseCompletion_v2/tree/main)
+
+<details>
+<summary>旧データでの移入元記録 / Archived upstream experiments on the original split</summary>
 
 ## English
 
@@ -211,3 +234,5 @@ python evaluate_v3.py       # checkpoints/v3_*_last.pt を全て再評価
 python report_v3_en.py      # 英語レポートと図 -> results_v3_en.md, fig_v3_en_*.png
 ```
 データセット（`ds_v3/` と zip ファイル）とチェックポイントはこのリポジトリには含めていません。
+
+</details>
