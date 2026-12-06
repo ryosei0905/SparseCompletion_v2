@@ -4,23 +4,103 @@
 
 ## 日本語の学習記録
 
+### 目的
+
+v1で低下した外部テストの無点灯識別を、外部バッチに無点灯を含めて回復できるかを調べる。自前テストでの赤・青・無点灯も確認する。
+
+### どんな学習を行ったか
+
 [信号識別v1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1)の外部バッチを、赤8・青8枚から**赤4・青4・無点灯8枚**に変更した。外部画像は1更新あたり16枚。赤・青は同じseed・エポック・更新でv1が選んだ各8枚の先頭4枚を使う。この比較では無点灯の有無と、赤・青の枚数が同時に変わる。
 
 自前32枚はbbox・高さ・拡張なしの構成を引き継ぎ、深度、信号、横断歩道の有無と4点を学習する。外部画像は6エポック目から信号損失にだけ使い、係数0.5で加える。外部処理中のBatchNorm移動統計は固定した。
 
-**実行済み**はGT/rawとpseudo/rawの各3 seedで6試行。同じseedの外部画像なしとv1を対照にして、自前1,074枚と外部1,044枚を別々に評価した。自前のGT/rawでは、外部なしから信号macro F1が0.9057→0.9111、Green再現率が78.57%→83.33%。
+**実行済み**はGT/rawとpseudo/rawの各3 seedで6試行。同じseedの外部画像なしとv1を対照にして、自前1,074枚と外部1,044枚を別々に評価した。
 
 共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
 
+### 結果
+
+同じ `final` テストにおけるseed 42・43・44の平均。―は対象の出力や指標がないことを示す。
+
+| 条件 | 構成 | 2中点角度MAE (°) | 2–5 m RMSE (m) | 信号macro F1 |
+| --- | --- | --- | --- | --- |
+| gt/raw | final-only | 13.534 | 0.745 | 0.9057 |
+| gt/raw | imvisible-red-green | 13.995 | 0.718 | 0.8999 |
+| gt/raw | imvisible-red-green-no-light | 13.611 | 0.734 | 0.9111 |
+| pseudo/raw | final-only | 9.386 | 1.401 | 0.9410 |
+| pseudo/raw | imvisible-red-green | 10.087 | 1.405 | 0.9343 |
+| pseudo/raw | imvisible-red-green-no-light | 10.295 | 1.398 | 0.9244 |
+
+信号のクラス別指標。Pは適合率、Rは再現率。自前 `final` 1,074枚と外部ImVisible 1,044枚を別に評価した。
+
+| 条件 | テスト | 構成 | 信号macro F1 | 無点灯 P / R / F1 | 赤 P / R / F1 | 青 P / R / F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | final | final-only | 0.9057 | 0.9800 / 0.9951 / 0.9875 | 0.9320 / 0.8354 / 0.8809 | 0.9268 / 0.7857 / 0.8487 |
+| gt/raw | final | imvisible-red-green | 0.8999 | 0.9779 / 0.9940 / 0.9859 | 0.9359 / 0.8354 / 0.8827 | 0.9145 / 0.7619 / 0.8312 |
+| gt/raw | final | imvisible-red-green-no-light | 0.9111 | 0.9806 / 0.9933 / 0.9869 | 0.9408 / 0.8313 / 0.8823 | 0.8974 / 0.8333 / 0.8642 |
+| gt/raw | imvisible | final-only | 0.5419 | 0.5416 / 0.8190 / 0.6515 | 0.5237 / 0.6257 / 0.5683 | 0.8973 / 0.2675 / 0.4061 |
+| gt/raw | imvisible | imvisible-red-green | 0.5039 | 0.9524 / 0.0302 / 0.0584 | 0.4344 / 0.9795 / 0.6018 | 0.7637 / 0.9632 / 0.8515 |
+| gt/raw | imvisible | imvisible-red-green-no-light | 0.9008 | 0.8819 / 0.8825 / 0.8822 | 0.8809 / 0.8866 / 0.8836 | 0.9392 / 0.9342 / 0.9367 |
+| pseudo/raw | final | final-only | 0.9410 | 0.9851 / 0.9947 / 0.9899 | 0.9676 / 0.8642 / 0.9129 | 0.9298 / 0.9127 / 0.9201 |
+| pseudo/raw | final | imvisible-red-green | 0.9343 | 0.9844 / 0.9954 / 0.9899 | 0.9641 / 0.8724 / 0.9158 | 0.9334 / 0.8651 / 0.8972 |
+| pseudo/raw | final | imvisible-red-green-no-light | 0.9244 | 0.9834 / 0.9947 / 0.9890 | 0.9323 / 0.8313 / 0.8782 | 0.9333 / 0.8810 / 0.9061 |
+| pseudo/raw | imvisible | final-only | 0.5874 | 0.5400 / 0.8643 / 0.6638 | 0.6554 / 0.6134 / 0.6283 | 0.8843 / 0.3211 / 0.4702 |
+| pseudo/raw | imvisible | imvisible-red-green | 0.5713 | 0.9773 / 0.1262 / 0.2157 | 0.4719 / 0.9822 / 0.6375 | 0.7711 / 0.9754 / 0.8607 |
+| pseudo/raw | imvisible | imvisible-red-green-no-light | 0.9164 | 0.8997 / 0.8968 / 0.8983 | 0.8955 / 0.9126 / 0.9039 | 0.9514 / 0.9430 / 0.9471 |
+
+### 考察
+
+外部GT/rawのmacro F1はv1の0.5039から0.9008に回復し、No-Light F1も0.0584から0.8822に上がった。自前GT/rawは、外部なしと比べGreen再現率が78.57%→83.33%に上がった一方、適合率は92.68%→89.74%に下がった。pseudo/rawでは外部テストが改善したものの、自前macro F1は外部なしを下回った。外部バッチ全体の改善は確認できるが、赤・青の枚数も変更したため、無点灯追加単独の寄与はこの実験から確定できない。
+
 ## Training summary in English
+
+### Purpose
+
+Test whether adding No-Light to the external batch can recover the No-Light performance lost in V1, and measure the effects on all signal classes on the in-house split.
+
+### Training
 
 This branch changed the [V1 signal experiment](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) batch from eight Red and eight Green to **four Red, four Green, and eight No-Light** images per update. Red and Green are the first four of each class drawn by V1 at the same seed, epoch, and update. The comparison changes both the presence of No-Light supervision and the number of Red and Green samples.
 
 The same 32 in-house images per update train depth, signal state, crosswalk presence, and four corners, with bbox, height, and augmentation disabled. From epoch 6, the 16 external images contribute only the signal loss, weighted by 0.5. BatchNorm running statistics stay fixed in the external pass.
 
-**Completed** six runs in GT/raw and pseudo/raw across three seeds each. We compared seed-matched no-external-data and V1 runs and evaluated in-house (1,074 images) and ImVisible (1,044 images) separately. On the in-house GT/raw test, signal macro F1 rose from 0.9057 to 0.9111 and Green recall from 78.57% to 83.33% relative to the no-external-data control.
+**Completed** six runs in GT/raw and pseudo/raw across three seeds each. We compared seed-matched no-external-data and V1 runs and evaluated in-house (1,074 images) and ImVisible (1,044 images) separately.
 
 All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+### Results
+
+Mean over seeds 42, 43, and 44 on the same final test split. A dash marks an unavailable output or metric.
+
+| Condition | Profile | Midpoint angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 |
+| --- | --- | --- | --- | --- |
+| gt/raw | final-only | 13.534 | 0.745 | 0.9057 |
+| gt/raw | imvisible-red-green | 13.995 | 0.718 | 0.8999 |
+| gt/raw | imvisible-red-green-no-light | 13.611 | 0.734 | 0.9111 |
+| pseudo/raw | final-only | 9.386 | 1.401 | 0.9410 |
+| pseudo/raw | imvisible-red-green | 10.087 | 1.405 | 0.9343 |
+| pseudo/raw | imvisible-red-green-no-light | 10.295 | 1.398 | 0.9244 |
+
+Per-class signal metrics. P stands for precision and R for recall. The in-house final split (1,074 images) and ImVisible (1,044 images) are scored separately.
+
+| Condition | Test | Profile | Signal macro F1 | No-Light P / R / F1 | Red P / R / F1 | Green P / R / F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | final | final-only | 0.9057 | 0.9800 / 0.9951 / 0.9875 | 0.9320 / 0.8354 / 0.8809 | 0.9268 / 0.7857 / 0.8487 |
+| gt/raw | final | imvisible-red-green | 0.8999 | 0.9779 / 0.9940 / 0.9859 | 0.9359 / 0.8354 / 0.8827 | 0.9145 / 0.7619 / 0.8312 |
+| gt/raw | final | imvisible-red-green-no-light | 0.9111 | 0.9806 / 0.9933 / 0.9869 | 0.9408 / 0.8313 / 0.8823 | 0.8974 / 0.8333 / 0.8642 |
+| gt/raw | imvisible | final-only | 0.5419 | 0.5416 / 0.8190 / 0.6515 | 0.5237 / 0.6257 / 0.5683 | 0.8973 / 0.2675 / 0.4061 |
+| gt/raw | imvisible | imvisible-red-green | 0.5039 | 0.9524 / 0.0302 / 0.0584 | 0.4344 / 0.9795 / 0.6018 | 0.7637 / 0.9632 / 0.8515 |
+| gt/raw | imvisible | imvisible-red-green-no-light | 0.9008 | 0.8819 / 0.8825 / 0.8822 | 0.8809 / 0.8866 / 0.8836 | 0.9392 / 0.9342 / 0.9367 |
+| pseudo/raw | final | final-only | 0.9410 | 0.9851 / 0.9947 / 0.9899 | 0.9676 / 0.8642 / 0.9129 | 0.9298 / 0.9127 / 0.9201 |
+| pseudo/raw | final | imvisible-red-green | 0.9343 | 0.9844 / 0.9954 / 0.9899 | 0.9641 / 0.8724 / 0.9158 | 0.9334 / 0.8651 / 0.8972 |
+| pseudo/raw | final | imvisible-red-green-no-light | 0.9244 | 0.9834 / 0.9947 / 0.9890 | 0.9323 / 0.8313 / 0.8782 | 0.9333 / 0.8810 / 0.9061 |
+| pseudo/raw | imvisible | final-only | 0.5874 | 0.5400 / 0.8643 / 0.6638 | 0.6554 / 0.6134 / 0.6283 | 0.8843 / 0.3211 / 0.4702 |
+| pseudo/raw | imvisible | imvisible-red-green | 0.5713 | 0.9773 / 0.1262 / 0.2157 | 0.4719 / 0.9822 / 0.6375 | 0.7711 / 0.9754 / 0.8607 |
+| pseudo/raw | imvisible | imvisible-red-green-no-light | 0.9164 | 0.8997 / 0.8968 / 0.8983 | 0.8955 / 0.9126 / 0.9039 | 0.9514 / 0.9430 / 0.9471 |
+
+### Interpretation
+
+External GT/raw macro F1 recovered from 0.5039 in V1 to 0.9008, and No-Light F1 rose from 0.0584 to 0.8822. On the in-house GT/raw test, Green recall rose from 78.57% to 83.33% relative to no external data, while precision fell from 92.68% to 89.74%. Pseudo/raw improved externally, but its in-house macro F1 fell relative to no external data. The result reflects the full batch-composition change, including the reduced Red and Green counts.
 
 ## 起動と評価記録 / Launcher and results
 
