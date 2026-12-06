@@ -109,7 +109,7 @@ def select(history, reference):
 
 
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
-               geometry_weights=None):
+               geometry_weights=None, model_options=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -122,6 +122,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
     cfg = {**BASE_CFG, "seed": seed, "epochs": EPOCHS, "depth_source": depth_source, "kpt_order": kpt_order,
            "csv_path": str(csv_path), "coco_json": str(coco), "ckpt_dir": str(weights),
            "log_dir": str(folder)}
+    if model_options is not None:
+        cfg["model_options"] = model_options
     if geometry_weights is not None:
         cfg["geometry_weights"] = geometry_weights
     if state:

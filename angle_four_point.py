@@ -14,9 +14,11 @@ import final_baseline as baseline
 from evaluate_v3 import ANGLE_LENGTH_BANDS, LIGHT_NAMES, evaluate_ckpt
 
 
-OUTPUT = baseline.ROOT / ".local/angle_four_point_v1"
+OUTPUT = baseline.ROOT / ".local/angle_four_point_main_only_v1"
 CONTROL = "four-point-only"
-CONTROL_REVISION = "d08ee487fca43cc28801ad8d7486b9f16b4100bb"
+CONTROL_REVISION = "5491934"
+CONTROL_ROOT = baseline.ROOT / ".local/auxiliary_task_ablation_v1/main-only"
+MODEL_OPTIONS = {"predict_bbox": False, "predict_height": False}
 MIDPOINT_WEIGHT = 1.0
 ANGLE_WEIGHT = 0.1
 PROFILES = {
@@ -37,41 +39,40 @@ METRICS = (
 
 
 def checked_controls(rows, dataset, conditions):
-    original, reference, ref_hash = baseline.saved_baseline(dataset)
-    protocol = baseline.read_json(baseline.RESULTS / "protocol.json")
-    if (protocol["effective_csv_sha256"] != sha256(baseline.csv_data(rows)).hexdigest()
-            or protocol["torch_version"] != str(torch.__version__)):
-        raise ValueError("The GT/raw comparison requires the original data and PyTorch version")
-    controls = {"gt/raw": (baseline.RESULTS, original)}
-    grid_conditions = [condition for condition in conditions if condition != "gt/raw"]
-    grid_rows = []
-    teacher_hash = None
-    if grid_conditions:
-        grid_rows = [dict(row, teacher_path=str(baseline.GRID / "teachers" / (row["frame_id"] + ".npy"))
-                          if row["split"] == "train" else "") for row in rows]
-        grid_protocol = baseline.read_json(baseline.GRID / "protocol.json")
+    _, reference, ref_hash = baseline.saved_baseline(dataset)
+    use_pseudo = any(condition.startswith("pseudo/") for condition in conditions)
+    teacher_rows, teacher_hash = [], None
+    if use_pseudo:
+        teacher_rows = [dict(row, teacher_path=str(baseline.GRID / "teachers" / (row["frame_id"] + ".npy"))
+                             if row["split"] == "train" else "") for row in rows]
+        path = baseline.GRID / "teacher_coverage.json"
+        coverage = baseline.read_json(path)
+        expected_frames = {r["frame_id"] for r in rows if r["split"] == "train"}
+        labels = set(coverage["labels_sha256"])
+        skipped = set(coverage["skipped_insufficient_sensor_depth"])
+        if labels & skipped or (labels | skipped) != expected_frames:
+            raise ValueError("Imported teacher coverage differs from the training split")
+        baseline.verify_teachers(teacher_rows, Path(coverage["snapshot"]))
+        teacher_hash = baseline.digest(path)
+
+    controls = {}
+    for condition in conditions:
+        source, order = condition.split("/")
+        pseudo = source == "pseudo"
+        folder = CONTROL_ROOT / condition.replace("/", "_")
+        protocol = baseline.read_json(folder / "protocol.json")
         expected = dict(dataset=dataset, seeds=list(baseline.SEEDS), epochs=baseline.EPOCHS,
-                        batch_size=baseline.BASE_CFG["batch_size"], precision="FP32",
-                        torch_version=str(torch.__version__), reference_lock_sha256=ref_hash,
-                        effective_csv_sha256=sha256(baseline.csv_data(grid_rows)).hexdigest())
-        if any(grid_protocol[key] != value for key, value in expected.items()):
-            raise ValueError("The imported condition grid differs from the current input protocol")
-        for condition in grid_conditions:
-            saved = baseline.completed_condition(condition, ref_hash)
-            if saved is None:
-                raise ValueError(f"The imported {condition} control is missing")
-            controls[condition] = (baseline.GRID / condition.replace("/", "_"), saved)
-        if any(condition.startswith("pseudo/") for condition in grid_conditions):
-            path = baseline.GRID / "teacher_coverage.json"
-            coverage = baseline.read_json(path)
-            expected_frames = {r["frame_id"] for r in rows if r["split"] == "train"}
-            labels = set(coverage["labels_sha256"])
-            skipped = set(coverage["skipped_insufficient_sensor_depth"])
-            if labels & skipped or (labels | skipped) != expected_frames:
-                raise ValueError("Imported teacher coverage differs from the training split")
-            baseline.verify_teachers(grid_rows, Path(coverage["snapshot"]))
-            teacher_hash = baseline.digest(path)
-    return controls, reference, ref_hash, grid_rows, teacher_hash
+                        precision="FP32", batch_size=baseline.BASE_CFG["batch_size"],
+                        torch_version=str(torch.__version__), depth_source=source, kpt_order=order,
+                        model_options=MODEL_OPTIONS, reference_lock_sha256=ref_hash,
+                        teacher_coverage_sha256=teacher_hash if pseudo else None,
+                        effective_csv_sha256=sha256(baseline.csv_data(teacher_rows if pseudo else rows)).hexdigest())
+        lock = baseline.read_json(folder / "selection_lock.json")
+        if (any(protocol.get(key) != value for key, value in expected.items())
+                or lock.get("imported_reference_lock_sha256") != ref_hash):
+            raise ValueError(f"The main-only {condition} control differs from this training protocol")
+        controls[condition] = (folder, baseline.checked_test_results(folder, condition, lock))
+    return controls, reference, ref_hash, teacher_rows, teacher_hash
 
 
 def control_diagnostics(output, rows, coco, dataset, archive, original, reference_hash, source, order):
@@ -83,7 +84,7 @@ def control_diagnostics(output, rows, coco, dataset, archive, original, referenc
     )
     results_path = output / "test_results.csv"
     if not results_path.is_file():
-        print(f"Measuring length bands on the saved imported {source}/{order} weights", flush=True)
+        print(f"Measuring length bands on the saved main-only {source}/{order} weights", flush=True)
         lock = baseline.read_json(archive / "selection_lock.json")
         measured = []
         for old in original:
@@ -94,7 +95,7 @@ def control_diagnostics(output, rows, coco, dataset, archive, original, referenc
             if (json.loads(old["light_cm"]) != new["light_cm"]
                     or int(old["point_angle_count"]) != new["point_angle_count"]
                     or any(not isclose(float(old[key]), new[key], abs_tol=1e-5) for key in baseline.METRICS)):
-                raise ValueError(f"The imported test metrics differ for seed {old['seed']}")
+                raise ValueError(f"The main-only test metrics differ for seed {old['seed']}")
             measured.append({**new, **old})
         temporary = results_path.with_suffix(".tmp")
         temporary.write_bytes(baseline.csv_data(measured))
@@ -146,14 +147,14 @@ def run_condition(condition, profiles, rows, coco, dataset, control, reference, 
             continue
         csv_path = baseline.prepare_run(
             folder, rows, dataset, extra_sources=EXTRA_SOURCES, depth_source=source, kpt_order=order,
-            geometry_weights=weights, control_commit=CONTROL_REVISION, reference_lock_sha256=reference_hash,
+            geometry_weights=weights, model_options=MODEL_OPTIONS, control_commit=CONTROL_REVISION, reference_lock_sha256=reference_hash,
             teacher_coverage_sha256=teacher_hash if source == "pseudo" else None,
         )
         if not (folder / "test_summary.json").is_file():
             print(f"Training {profile} | {condition}", flush=True)
             runs = {seed: baseline.train_seed(seed, csv_path, coco, output_root=folder,
                                              depth_source=source, kpt_order=order,
-                                             geometry_weights=weights) for seed in baseline.SEEDS}
+                                             geometry_weights=weights, model_options=MODEL_OPTIONS) for seed in baseline.SEEDS}
             baseline.finalize(runs, csv_path, coco, output_root=folder, reference=reference,
                               reference_hash=reference_hash, geometry_breakdown=True)
         else:
@@ -190,7 +191,7 @@ def main():
     controls, reference, reference_hash, grid_rows, teacher_hash = checked_controls(rows, dataset, conditions)
     if args.verify:
         print(json.dumps(dict(dataset=dataset, profiles={p: PROFILES[p] for p in profiles},
-                              conditions=conditions, new_runs=len(profiles) * len(conditions) * len(baseline.SEEDS),
+                              conditions=conditions, model_options=MODEL_OPTIONS, new_runs=len(profiles) * len(conditions) * len(baseline.SEEDS),
                               reference_lock_sha256=reference_hash, seeds=baseline.SEEDS,
                               teacher_coverage_sha256=teacher_hash,
                               epochs=baseline.EPOCHS, precision="FP32", batch_size=baseline.BASE_CFG["batch_size"],
@@ -204,7 +205,7 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with FileLock(str(OUTPUT / "run.lock"), timeout=0):
         for condition in conditions:
-            run_condition(condition, profiles, rows if condition == "gt/raw" else grid_rows, coco, dataset,
+            run_condition(condition, profiles, grid_rows if condition.startswith("pseudo/") else rows, coco, dataset,
                           controls[condition], reference, reference_hash, teacher_hash)
 
 
