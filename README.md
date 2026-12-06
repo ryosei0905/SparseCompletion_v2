@@ -35,12 +35,12 @@
 | [Aug · photometric-flip](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 13.883 | — | 0.787 | 0.9043 |
 | [ImVisible v1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) | 13.995 | — | 0.718 | 0.8999 |
 | [ImVisible v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 13.611 | — | 0.734 | 0.9111 |
-| [4点＋角度損失 / Four corners + angle loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1) | 11.612 | — | 0.738 | 0.9055 |
-| [2中点＋直接角度 / Midpoints + direct angle](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v1) | 14.904 | 11.435 | 0.748 | 0.8810 |
+| [4点＋角度損失 / Four corners + angle loss（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2) | 11.612 | — | 0.738 | 0.9055 |
+| [2中点＋直接角度 / Midpoints + direct angle（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2) | 14.904 | 11.435 | 0.748 | 0.8810 |
 
 ### 考察
 
-GT/rawで角度の損失を追加すると、移入元の13.719°から11.612°に改善した。信号v2では、外部画像なしの `main-only` に比べ自前macro F1が0.9057→0.9111に上がった。これらは個別実験の成績で、角度の変更と信号の変更を1つのモデルで併用した成績は評価していない。
+旧構成（bbox・高さあり）のGT/rawでは、角度の損失を追加すると、移入元の13.719°から11.612°に改善した。信号v2では、外部画像なしの `main-only` に比べ自前macro F1が0.9057→0.9111に上がった。これらは個別実験の成績で、角度の変更と信号の変更を1つのモデルで併用した成績は評価していない。
 
 [旧リポジトリの研究履歴](https://github.com/ryosei0905/SparseCompletion_v1) · [移入元プロジェクト](https://github.com/godofinvoker44/SparseCompletion)
 
@@ -77,11 +77,11 @@ Representative GT/raw profiles on the same 1,074-image in-house test. Values are
 | [Aug · photometric-flip](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 13.883 | — | 0.787 | 0.9043 |
 | [ImVisible v1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) | 13.995 | — | 0.718 | 0.8999 |
 | [ImVisible v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 13.611 | — | 0.734 | 0.9111 |
-| [4点＋角度損失 / Four corners + angle loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1) | 11.612 | — | 0.738 | 0.9055 |
-| [2中点＋直接角度 / Midpoints + direct angle](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v1) | 14.904 | 11.435 | 0.748 | 0.8810 |
+| [4点＋角度損失 / Four corners + angle loss（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2) | 11.612 | — | 0.738 | 0.9055 |
+| [2中点＋直接角度 / Midpoints + direct angle（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2) | 14.904 | 11.435 | 0.748 | 0.8810 |
 
 ### Interpretation
 
-In GT/raw, adding angle loss reduced the imported model's MAE from 13.719° to 11.612°. Signal V2 improved in-house macro F1 from 0.9057 to 0.9111 relative to the no-external-data main-only control. The combined effect of both changes remains an open experiment.
+In the historical GT/raw setup with bbox and camera-height supervision, adding angle loss reduced the imported model's MAE from 13.719° to 11.612°. Signal V2 improved in-house macro F1 from 0.9057 to 0.9111 relative to the no-external-data main-only control. The combined effect of both changes remains an open experiment.
 
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
