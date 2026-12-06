@@ -2,7 +2,6 @@
 setlocal
 cd /d "%~dp0" || exit /b 1
 set "legacy_root=%~dp0..\SparseCompletion_v1"
-if not exist "%legacy_root%\NUL" set "legacy_root=%~dp0..\SparseCompletion"
 if not defined SPARSECOMPLETION_PYTHON (
   if exist "%~dp0.conda\teacher-training\python.exe" (
     set "SPARSECOMPLETION_PYTHON=%~dp0.conda\teacher-training\python.exe"
