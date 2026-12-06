@@ -1,16 +1,35 @@
-# Zebra-Crossing Multi-Task Network: v3 Experiment Summary
+# 信号識別v2　ImVisibleの無点灯を追加 / Signal V2 with No-Light ImVisible images
 
-このブランチでは、目視済みImVisibleの外部バッチをRed 4枚・Green 4枚・No-Light 8枚に変更した効果を検証します。[実験条件・起動方法](SIGNAL_IMVISIBLE_JA.md)
+[日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
-このブランチでは、bbox・高さの両方を外した構成でデータ拡張を比較します。[実験条件・起動方法](AUGMENTATION_JA.md)
+## 日本語の学習記録
 
-このブランチは補助タスクの必要性を検証します。移入元と同じ学習・評価条件で、bboxとカメラ高さの有無を比較します。[実験条件・起動方法](AUX_ABLATION_JA.md)
+[信号識別v1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1)の外部バッチを、赤8・青8枚から**赤4・青4・無点灯8枚**に変更した。外部画像は1更新あたり16枚。赤・青は同じseed・エポック・更新でv1が選んだ各8枚の先頭4枚を使う。この比較では無点灯の有無と、赤・青の枚数が同時に変わる。
 
-最新版データで移入元の4条件（GT/pseudo × raw/canonical）を比較します。完了済みの `GT/raw` を再利用し、追加3条件を各100エポック・3 seed・FP32で実行できます。[起動方法・評価方法・保存先](FINAL_BASELINE_JA.md)
+自前32枚はbbox・高さ・拡張なしの構成を引き継ぎ、深度、信号、横断歩道の有無と4点を学習する。外部画像は6エポック目から信号損失にだけ使い、係数0.5で加える。外部処理中のBatchNorm移動統計は固定した。
 
-[English](#english) | [日本語](#日本語)
+**実行済み**はGT/rawとpseudo/rawの各3 seedで6試行。同じseedの外部画像なしとv1を対照にして、自前1,074枚と外部1,044枚を別々に評価した。自前のGT/rawでは、外部なしから信号macro F1が0.9057→0.9111、Green再現率が78.57%→83.33%。
 
----
+共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
+
+## Training summary in English
+
+This branch changed the [V1 signal experiment](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) batch from eight Red and eight Green to **four Red, four Green, and eight No-Light** images per update. Red and Green are the first four of each class drawn by V1 at the same seed, epoch, and update. The comparison changes both the presence of No-Light supervision and the number of Red and Green samples.
+
+The same 32 in-house images per update train depth, signal state, crosswalk presence, and four corners, with bbox, height, and augmentation disabled. From epoch 6, the 16 external images contribute only the signal loss, weighted by 0.5. BatchNorm running statistics stay fixed in the external pass.
+
+**Completed** six runs in GT/raw and pseudo/raw across three seeds each. We compared seed-matched no-external-data and V1 runs and evaluated in-house (1,074 images) and ImVisible (1,044 images) separately. On the in-house GT/raw test, signal macro F1 rose from 0.9057 to 0.9111 and Green recall from 78.57% to 83.33% relative to the no-external-data control.
+
+All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+## 起動と評価記録 / Launcher and results
+
+- [`START_SIGNAL_IMVISIBLE.cmd`](START_SIGNAL_IMVISIBLE.cmd) · [手順と詳細設定 / Detailed protocol and commands](SIGNAL_IMVISIBLE_JA.md)
+- [集計 / Summary](reports/final_runs/signal_imvisible_v2/comparison.csv) · [比較 1 / Comparison 1](reports/final_runs/signal_imvisible_v2/gt_raw/vs_v1/comparison.csv) · [比較 2 / Comparison 2](reports/final_runs/signal_imvisible_v2/pseudo_raw/vs_v1/comparison.csv)
+- [全実験一覧 / Experiment index](https://github.com/ryosei0905/SparseCompletion_v2/tree/main)
+
+<details>
+<summary>旧データでの移入元記録 / Archived upstream experiments on the original split</summary>
 
 ## English
 
@@ -215,3 +234,5 @@ python evaluate_v3.py       # checkpoints/v3_*_last.pt を全て再評価
 python report_v3_en.py      # 英語レポートと図 -> results_v3_en.md, fig_v3_en_*.png
 ```
 データセット（`ds_v3/` と zip ファイル）とチェックポイントはこのリポジトリには含めていません。
+
+</details>
