@@ -1,0 +1,59 @@
+{
+  "dataset": {
+    "dataset_id": "capture_annotation_2026-12-01_final",
+    "csv_sha256": "9e0735f845e4b2914b9a610b3ba34deed1f1873360019dcb8263526c2f675886",
+    "coco_sha256": "18a382f18e8ae34ad85f0012a9d47a2a0c0f846fba2f2658bb5bc39e79cc461d",
+    "counts": {
+      "train": {
+        "No-Light": 3295,
+        "Red": 282,
+        "Green": 150
+      },
+      "val": {
+        "No-Light": 467,
+        "Red": 40,
+        "Green": 21
+      },
+      "test": {
+        "No-Light": 951,
+        "Red": 81,
+        "Green": 42
+      }
+    }
+  },
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "epochs": 100,
+  "precision": "FP32",
+  "batch_size": 32,
+  "effective_csv_sha256": "baaba77f4389404301a22609529261fb5de9cd70dd3cab65c1e4bdd48115d7e6",
+  "source_sha256": {
+    "final_baseline.py": "be9d6a43953f1574eb29467f4aee4f3145bdaf0bf5c995d1ebd6bd16e074aa60",
+    "train_v3.py": "1046fdb5fb2fc4755bf54cdf2fcefa7c028108392cd45d45d691be5175c852b7",
+    "evaluate_v3.py": "22e9dbffc4777d6b8c97caa8c98790c313f94b5c4ab11ac15403e878fb6dbb51",
+    "evaluate.py": "02d4043b27fba9da078368de49dcf5d0c772573dd2cecd7fe2850e56c115c8f1",
+    "dataset.py": "d509da3f7003e35c5e08cef33a9e9070ce7a2cc285937f4f48166f6935807979",
+    "model.py": "d45672af6e6dc1bcbd93642112ca8d52455aea79e3e76ac926c756a64ae27d2b",
+    "train.py": "4787a246f9ab7c4303665d84288d62ada7bedb2ac4f7675e979945a616d110ef",
+    "loss.py": "b306385c504b1d8535ef4c01813c6eb80728a5d2b5651e139b75a57a7bf2049e",
+    "box_ops.py": "ddc34c28eb244df2f8b3f15e653a1bfeaadf109a391cb4a6cc460d3ff618e580",
+    "kpt_order.py": "048e7a83ec9f3d2fae90c4bc03ca9d86a68359a6e1be0a91eb201b789245d0fd",
+    "local_runtime.py": "bd3ea7d902d6d3e94bb9c5f0c96668496315a0a46675842e36ed1bbb413ab956",
+    "train_teacher_only.py": "597ac662d7f0fc722146c52fc126343790caf99c2b6c141a3dc822496d93465f",
+    "make_teacher_v3.py": "747efbf43b483b1afd5616c63d8f0daee0047b9599b7106b5c6a90c8c7cd5b1e",
+    "angle_four_point.py": "2dd61a1227c06ffad17968de4875aee7f31b78b8c801772f949c4466b950150a",
+    "geometry_supervision.py": "052686cdd3a88163c4e30eda752054db380c1e94c6be0178300637e0b6021e40"
+  },
+  "torch_version": "2.5.1",
+  "depth_source": "pseudo",
+  "kpt_order": "raw",
+  "geometry_weights": {
+    "midpoint": 1.0
+  },
+  "control_commit": "d08ee487fca43cc28801ad8d7486b9f16b4100bb",
+  "reference_lock_sha256": "14fa9ab4043e989fa19abfb4cab2e59df134edcfc25097e82c778d946a843fec",
+  "teacher_coverage_sha256": "12ec2bef38beed66fac3da032d2d30157f3715d8771a5e69e8850f59fd038b8b"
+}
