@@ -2,9 +2,9 @@
 
 **旧実験アーカイブ / Historical experiment archive**
 
-bbox・カメラ高さありで実施した旧実験のコード、学習条件、結果を保存しています。現行のbbox・高さなしの実験は [v1ブランチ](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v1) にあります。
+bbox・カメラ高さありで実施した旧実験のコード、学習条件、結果を保存しています。現行のbbox・高さなしの実験は [v1ブランチ](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1) にあります。
 
-This branch preserves the old code, protocol, and results with bounding-box and camera-height supervision. The current comparison lives on the [v1 branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v1).
+This branch preserves the old code, protocol, and results with bounding-box and camera-height supervision. The current comparison lives on the [v1 branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1).
 
 [旧評価結果・選定記録・学習曲線 / Historical test results, checkpoint selection, and validation history](reports/final_runs/angle_native_geometry_v1/)
 
@@ -18,7 +18,7 @@ This branch preserves the old code, protocol, and results with bounding-box and 
 
 ### どんな学習を行ったか
 
-[4点を維持した角度実験](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1)を対照に、4点出力と座標損失を外して幾何出力を置き換えた。EfficientNet-B0と、単眼深度、信号、横断歩道の有無、bbox、カメラ高さは維持した。教師の手前・奥の中点と角度は従来の4点アノテーションから計算する。
+[4点を維持した角度実験](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1)を対照に、4点出力と座標損失を外して幾何出力を置き換えた。EfficientNet-B0と、単眼深度、信号、横断歩道の有無、bbox、カメラ高さは維持した。教師の手前・奥の中点と角度は従来の4点アノテーションから計算する。
 
 `midpoint` は2中点だけを回帰する（L1、重み1.0）。`angle` は画像実画素スケールの180°周期の角度を倍角ベクトルで出す（重み0.1）。`midpoint-angle` は両方を別々に出力する。重み選定には2中点から求めた角度を使い、`angle` だけは直接角度を使う。両方を出す構成ではテストで両方のMAEを記録した。
 
@@ -72,7 +72,7 @@ Test whether predicting midpoints or orientation directly improves angle MAE, an
 
 ### Training
 
-This study replaced four-corner outputs and their coordinate loss with new geometry heads, using the [four-corner angle experiment](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1) as a control. It retains EfficientNet-B0 and the depth, signal state, crosswalk presence, bbox, and camera height outputs. Targets for near/far midpoints and angle are derived from the same corner annotations.
+This study replaced four-corner outputs and their coordinate loss with new geometry heads, using the [four-corner angle experiment](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1) as a control. It retains EfficientNet-B0 and the depth, signal state, crosswalk presence, bbox, and camera height outputs. Targets for near/far midpoints and angle are derived from the same corner annotations.
 
 `midpoint` predicts two midpoints (L1, weight 1.0). `angle` predicts a doubled-angle vector in pixel aspect ratio for a 180°-periodic orientation (weight 0.1). `midpoint-angle` predicts both with independent heads. Checkpoint selection uses midpoint-derived angle, except for the angle-only profile, which uses direct angle. Both MAEs are reported for the combined profile.
 
