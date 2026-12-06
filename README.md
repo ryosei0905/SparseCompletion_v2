@@ -4,23 +4,111 @@
 
 ## 日本語の学習記録
 
+### 目的
+
+4点を介さず2中点や角度を直接推定すると、角度MAEを下げられるかを調べ、座標から計算した角度と直接出力した角度を比較する。
+
+### どんな学習を行ったか
+
 [4点を維持した角度実験](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1)を対照に、4点出力と座標損失を外して幾何出力を置き換えた。EfficientNet-B0と、単眼深度、信号、横断歩道の有無、bbox、カメラ高さは維持した。教師の手前・奥の中点と角度は従来の4点アノテーションから計算する。
 
 `midpoint` は2中点だけを回帰する（L1、重み1.0）。`angle` は画像実画素スケールの180°周期の角度を倍角ベクトルで出す（重み0.1）。`midpoint-angle` は両方を別々に出力する。重み選定には2中点から求めた角度を使い、`angle` だけは直接角度を使う。両方を出す構成ではテストで両方のMAEを記録した。
 
-**実行済み**は3構成×GT/raw・pseudo/raw×3 seedの18試行。中点は元の手前・奥の定義に固定している。GT/rawで両方を出す構成のMAEは、中点由来14.904°、直接角度11.435°。4点＋角度損失の対照11.612°と同じ `final` テストで比較した。
+**実行済み**は3構成×GT/raw・pseudo/raw×3 seedの18試行。中点は元の手前・奥の定義に固定している。
 
 共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
 
+### 結果
+
+同じ `final` テストにおけるseed 42・43・44の平均。―は対象の出力や指標がないことを示す。
+
+| 条件 | 構成 | 2中点角度MAE (°) | 直接角度MAE (°) | 2–5 m RMSE (m) | 信号macro F1 | 2中点の位置誤差 (px) | 横断歩道の有無 F1 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | four-point-only | 13.719 | — | 0.723 | 0.9014 | 35.56 | 0.9210 |
+| gt/raw | four-point-plus-angle | 11.612 | — | 0.738 | 0.9055 | 33.57 | 0.9207 |
+| gt/raw | midpoint | 15.948 | — | 0.726 | 0.9031 | 39.69 | 0.9194 |
+| gt/raw | angle | — | 13.021 | 0.740 | 0.9032 | — | 0.9098 |
+| gt/raw | midpoint-angle | 14.904 | 11.435 | 0.748 | 0.8810 | 40.74 | 0.9165 |
+| pseudo/raw | four-point-only | 8.836 | — | 1.395 | 0.9264 | 23.81 | 0.9424 |
+| pseudo/raw | four-point-plus-angle | 8.117 | — | 1.398 | 0.9431 | 23.46 | 0.9408 |
+| pseudo/raw | midpoint | 12.140 | — | 1.381 | 0.9281 | 30.84 | 0.9320 |
+| pseudo/raw | angle | — | 9.489 | 1.388 | 0.9263 | — | 0.9375 |
+| pseudo/raw | midpoint-angle | 10.424 | 8.346 | 1.414 | 0.9300 | 29.00 | 0.9358 |
+
+各セルは角度のMAE／P90（°）。長さ帯の対象数は順に68・141・577物体。P90は各seedの90パーセンタイルを平均した。
+
+| 条件 | 構成 | 角度の算出方法 | <32 px MAE / P90 | 32–<64 px MAE / P90 | ≥64 px MAE / P90 |
+| --- | --- | --- | --- | --- | --- |
+| gt/raw | four-point-only | 2中点由来 | 33.44 / 72.99 | 16.07 / 37.30 | 10.82 / 25.87 |
+| gt/raw | four-point-plus-angle | 2中点由来 | 26.74 / 66.16 | 13.96 / 31.32 | 9.26 / 20.32 |
+| gt/raw | midpoint | 2中点由来 | 30.96 / 70.66 | 19.05 / 52.61 | 13.42 / 36.14 |
+| gt/raw | angle | 直接推定 | 24.84 / 61.94 | 15.90 / 41.52 | 10.92 / 25.90 |
+| gt/raw | midpoint-angle | 2中点由来 | 31.17 / 71.98 | 17.26 / 45.88 | 12.41 / 30.61 |
+| gt/raw | midpoint-angle | 直接推定 | 23.65 / 57.05 | 13.80 / 32.51 | 9.42 / 20.62 |
+| pseudo/raw | four-point-only | 2中点由来 | 26.27 / 65.34 | 11.59 / 29.16 | 6.11 / 12.25 |
+| pseudo/raw | four-point-plus-angle | 2中点由来 | 26.03 / 67.24 | 9.94 / 24.08 | 5.56 / 11.37 |
+| pseudo/raw | midpoint | 2中点由来 | 29.87 / 65.01 | 15.38 / 42.84 | 9.26 / 21.71 |
+| pseudo/raw | angle | 直接推定 | 22.58 / 60.03 | 11.78 / 27.36 | 7.39 / 16.20 |
+| pseudo/raw | midpoint-angle | 2中点由来 | 27.52 / 64.38 | 11.29 / 28.22 | 8.20 / 17.07 |
+| pseudo/raw | midpoint-angle | 直接推定 | 22.44 / 56.07 | 9.94 / 23.18 | 6.29 / 13.41 |
+
+### 考察
+
+中点のみは両条件で4点＋角度損失の対照より角度MAEが大きかった。GT/rawの両出力構成では直接角度が対照より約0.18°小さい一方、同じモデルの中点由来角度と信号macro F1は悪化した。pseudo/rawでは直接角度も対照に届かなかった。座標から線を引く用途では中点由来の成績を重視し、直接角度だけを比較する場合は出力と重み選定に使った指標を明記する。
+
 ## Training summary in English
+
+### Purpose
+
+Test whether predicting midpoints or orientation directly improves angle MAE, and compare the coordinate-derived and direct outputs.
+
+### Training
 
 This study replaced four-corner outputs and their coordinate loss with new geometry heads, using the [four-corner angle experiment](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v1) as a control. It retains EfficientNet-B0 and the depth, signal state, crosswalk presence, bbox, and camera height outputs. Targets for near/far midpoints and angle are derived from the same corner annotations.
 
 `midpoint` predicts two midpoints (L1, weight 1.0). `angle` predicts a doubled-angle vector in pixel aspect ratio for a 180°-periodic orientation (weight 0.1). `midpoint-angle` predicts both with independent heads. Checkpoint selection uses midpoint-derived angle, except for the angle-only profile, which uses direct angle. Both MAEs are reported for the combined profile.
 
-**Completed** 18 runs across three profiles, GT/raw and pseudo/raw, and three seeds. Midpoints retain their original near/far identities. On the same `final` GT/raw test, the combined profile scored 14.904° for midpoint-derived orientation and 11.435° for direct orientation. The four-corner-plus-angle control scored 11.612°.
+**Completed** 18 runs across three profiles, GT/raw and pseudo/raw, and three seeds. Midpoints retain their original near/far identities.
 
 All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+### Results
+
+Mean over seeds 42, 43, and 44 on the same final test split. A dash marks an unavailable output or metric.
+
+| Condition | Profile | Midpoint angle MAE (°) | Direct angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 | Midpoint position error (px) | Presence F1 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | four-point-only | 13.719 | — | 0.723 | 0.9014 | 35.56 | 0.9210 |
+| gt/raw | four-point-plus-angle | 11.612 | — | 0.738 | 0.9055 | 33.57 | 0.9207 |
+| gt/raw | midpoint | 15.948 | — | 0.726 | 0.9031 | 39.69 | 0.9194 |
+| gt/raw | angle | — | 13.021 | 0.740 | 0.9032 | — | 0.9098 |
+| gt/raw | midpoint-angle | 14.904 | 11.435 | 0.748 | 0.8810 | 40.74 | 0.9165 |
+| pseudo/raw | four-point-only | 8.836 | — | 1.395 | 0.9264 | 23.81 | 0.9424 |
+| pseudo/raw | four-point-plus-angle | 8.117 | — | 1.398 | 0.9431 | 23.46 | 0.9408 |
+| pseudo/raw | midpoint | 12.140 | — | 1.381 | 0.9281 | 30.84 | 0.9320 |
+| pseudo/raw | angle | — | 9.489 | 1.388 | 0.9263 | — | 0.9375 |
+| pseudo/raw | midpoint-angle | 10.424 | 8.346 | 1.414 | 0.9300 | 29.00 | 0.9358 |
+
+Cells report angle MAE / P90 in degrees. The bands contain 68, 141, and 577 objects. P90 is averaged across seed-specific 90th percentiles.
+
+| Condition | Profile | Angle output | <32 px MAE / P90 | 32–<64 px MAE / P90 | ≥64 px MAE / P90 |
+| --- | --- | --- | --- | --- | --- |
+| gt/raw | four-point-only | Midpoint-derived | 33.44 / 72.99 | 16.07 / 37.30 | 10.82 / 25.87 |
+| gt/raw | four-point-plus-angle | Midpoint-derived | 26.74 / 66.16 | 13.96 / 31.32 | 9.26 / 20.32 |
+| gt/raw | midpoint | Midpoint-derived | 30.96 / 70.66 | 19.05 / 52.61 | 13.42 / 36.14 |
+| gt/raw | angle | Direct | 24.84 / 61.94 | 15.90 / 41.52 | 10.92 / 25.90 |
+| gt/raw | midpoint-angle | Midpoint-derived | 31.17 / 71.98 | 17.26 / 45.88 | 12.41 / 30.61 |
+| gt/raw | midpoint-angle | Direct | 23.65 / 57.05 | 13.80 / 32.51 | 9.42 / 20.62 |
+| pseudo/raw | four-point-only | Midpoint-derived | 26.27 / 65.34 | 11.59 / 29.16 | 6.11 / 12.25 |
+| pseudo/raw | four-point-plus-angle | Midpoint-derived | 26.03 / 67.24 | 9.94 / 24.08 | 5.56 / 11.37 |
+| pseudo/raw | midpoint | Midpoint-derived | 29.87 / 65.01 | 15.38 / 42.84 | 9.26 / 21.71 |
+| pseudo/raw | angle | Direct | 22.58 / 60.03 | 11.78 / 27.36 | 7.39 / 16.20 |
+| pseudo/raw | midpoint-angle | Midpoint-derived | 27.52 / 64.38 | 11.29 / 28.22 | 8.20 / 17.07 |
+| pseudo/raw | midpoint-angle | Direct | 22.44 / 56.07 | 9.94 / 23.18 | 6.29 / 13.41 |
+
+### Interpretation
+
+Midpoint-only produced higher orientation MAE than the four-corner-plus-angle control in both conditions. In the GT/raw combined model, direct angle was about 0.18° better than that control, while the midpoint-derived angle and signal macro F1 worsened. The pseudo/raw direct angle did not beat the control. A use case that draws the centerline depends on the coordinate-derived result. Direct-angle comparisons should identify both the reported output and the checkpoint-selection metric.
 
 ## 起動と評価記録 / Launcher and results
 
