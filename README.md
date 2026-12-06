@@ -4,23 +4,119 @@
 
 ## 日本語の学習記録
 
+### 目的
+
+横断歩道の矩形とカメラ高さを補助タスクにして学習する価値を、bboxと高さの個別の寄与に分けて測る。
+
+### どんな学習を行ったか
+
 [移入元の再学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main)を対照として、bboxと高さの出力・損失の有無を比較した。全構成で単眼深度、信号状態、横断歩道の有無と4点を学習し、推定4点から2中点角度を計算した。
 
 構成は `main-only`（両方なし）、`bbox-only`、`height-only`、`bbox-and-height`（両方あり、移入元の結果を使用）。モデルの共有部分、データ、初期化、最適化、深度ウォームアップ、検証スコアをそろえた。角度の追加損失、画像拡張、ImVisible追加は使用していない。
 
-**実行済み**は新規3構成×4条件×3 seedの36試行。両方ありの12試行は移入元から再利用。高さなしのGT/rawでは、bbox追加で4点誤差（canonical対応）は47.46→41.21 px、2中点角度MAEは13.534→13.506°。
+**実行済み**は新規3構成×4条件×3 seedの36試行。両方ありの12試行は移入元から再利用。
 
 共通条件は `final`（訓練3,727枚・検証528枚・テスト1,074枚）、各100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。各seedの重みは検証の角度MAE、2〜5 m深度RMSE、信号macro F1を使う共通スコアで選定した。
 
+### 結果
+
+同じ `final` テストにおけるseed 42・43・44の平均。―は対象の出力や指標がないことを示す。
+
+| 条件 | 構成 | 2中点角度MAE (°) | 2–5 m RMSE (m) | 信号macro F1 | 4点誤差 (px) | 横断歩道の有無 F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | main-only | 13.534 | 0.745 | 0.9057 | 47.46 | 0.9076 |
+| gt/raw | bbox-only | 13.506 | 0.724 | 0.9006 | 41.21 | 0.9172 |
+| gt/raw | height-only | 14.878 | 0.744 | 0.9107 | 50.64 | 0.8980 |
+| gt/raw | bbox-and-height | 13.719 | 0.723 | 0.9014 | 43.40 | 0.9210 |
+| gt/canonical | main-only | 15.927 | 0.736 | 0.8840 | 45.47 | 0.9162 |
+| gt/canonical | bbox-only | 14.114 | 0.711 | 0.8970 | 39.82 | 0.9170 |
+| gt/canonical | height-only | 14.433 | 0.736 | 0.9049 | 45.79 | 0.9001 |
+| gt/canonical | bbox-and-height | 14.673 | 0.726 | 0.9016 | 39.23 | 0.9176 |
+| pseudo/raw | main-only | 9.386 | 1.401 | 0.9410 | 32.07 | 0.9376 |
+| pseudo/raw | bbox-only | 8.310 | 1.410 | 0.9286 | 29.40 | 0.9396 |
+| pseudo/raw | height-only | 9.596 | 1.412 | 0.9400 | 32.23 | 0.9345 |
+| pseudo/raw | bbox-and-height | 8.836 | 1.395 | 0.9264 | 29.10 | 0.9424 |
+| pseudo/canonical | main-only | 11.416 | 1.407 | 0.9350 | 30.45 | 0.9320 |
+| pseudo/canonical | bbox-only | 10.642 | 1.383 | 0.9409 | 28.38 | 0.9460 |
+| pseudo/canonical | height-only | 11.230 | 1.391 | 0.9369 | 30.97 | 0.9306 |
+| pseudo/canonical | bbox-and-height | 11.434 | 1.389 | 0.9369 | 29.59 | 0.9301 |
+
+| 条件 | 構成 | bbox IoU | 高さMAE (cm) |
+| --- | --- | --- | --- |
+| gt/raw | bbox-only | 0.4839 | — |
+| gt/raw | height-only | — | 13.60 |
+| gt/raw | bbox-and-height | 0.4893 | 14.08 |
+| gt/canonical | bbox-only | 0.4770 | — |
+| gt/canonical | height-only | — | 13.37 |
+| gt/canonical | bbox-and-height | 0.5099 | 13.19 |
+| pseudo/raw | bbox-only | 0.6291 | — |
+| pseudo/raw | height-only | — | 13.03 |
+| pseudo/raw | bbox-and-height | 0.6363 | 12.56 |
+| pseudo/canonical | bbox-only | 0.6145 | — |
+| pseudo/canonical | height-only | — | 12.69 |
+| pseudo/canonical | bbox-and-height | 0.5945 | 13.15 |
+
+### 考察
+
+高さを外したままbboxを加えると、4点の座標誤差は4条件すべてで減少した。角度はGT/rawで13.534°→13.506°とほぼ同じで、GT/canonicalとpseudo/rawでは改善幅が大きかった。高さ単独の角度・信号への寄与は条件で変わった。bboxの効果は座標精度に一貫して現れ、角度への効果は深度教師・点順別に見る必要がある。
+
 ## Training summary in English
+
+### Purpose
+
+Isolate the contribution of bounding-box and camera-height supervision to the main tasks.
+
+### Training
 
 We used the [retrained import](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main) as the control and toggled the bounding box and camera height heads and losses. Every variant learns depth, signal state, crosswalk presence, and four corners. The angle is computed from the two midpoints derived from the predicted corners.
 
 The variants were `main-only`, `bbox-only`, `height-only`, and `bbox-and-height` (the imported control). Shared model initialization, data, optimization, depth warm-up, and checkpoint scoring were held constant. All variants used the original images from `final` and derived angles at evaluation.
 
-**Completed** 36 new runs across three variants, four conditions, and three seeds, using the 12 imported runs as controls. In GT/raw with height disabled, adding bbox reduced canonically matched corner error from 47.46 to 41.21 px. Midpoint-derived angle MAE went from 13.534° to 13.506°.
+**Completed** 36 new runs across three variants, four conditions, and three seeds, using the 12 imported runs as controls.
 
 All runs use the `final` split (3,727 train, 528 validation, 1,074 test), 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Each seed uses the shared validation score for checkpoint selection, combining angle MAE, 2–5 m depth RMSE, and signal macro F1.
+
+### Results
+
+Mean over seeds 42, 43, and 44 on the same final test split. A dash marks an unavailable output or metric.
+
+| Condition | Profile | Midpoint angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 | Corner error (px) | Presence F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| gt/raw | main-only | 13.534 | 0.745 | 0.9057 | 47.46 | 0.9076 |
+| gt/raw | bbox-only | 13.506 | 0.724 | 0.9006 | 41.21 | 0.9172 |
+| gt/raw | height-only | 14.878 | 0.744 | 0.9107 | 50.64 | 0.8980 |
+| gt/raw | bbox-and-height | 13.719 | 0.723 | 0.9014 | 43.40 | 0.9210 |
+| gt/canonical | main-only | 15.927 | 0.736 | 0.8840 | 45.47 | 0.9162 |
+| gt/canonical | bbox-only | 14.114 | 0.711 | 0.8970 | 39.82 | 0.9170 |
+| gt/canonical | height-only | 14.433 | 0.736 | 0.9049 | 45.79 | 0.9001 |
+| gt/canonical | bbox-and-height | 14.673 | 0.726 | 0.9016 | 39.23 | 0.9176 |
+| pseudo/raw | main-only | 9.386 | 1.401 | 0.9410 | 32.07 | 0.9376 |
+| pseudo/raw | bbox-only | 8.310 | 1.410 | 0.9286 | 29.40 | 0.9396 |
+| pseudo/raw | height-only | 9.596 | 1.412 | 0.9400 | 32.23 | 0.9345 |
+| pseudo/raw | bbox-and-height | 8.836 | 1.395 | 0.9264 | 29.10 | 0.9424 |
+| pseudo/canonical | main-only | 11.416 | 1.407 | 0.9350 | 30.45 | 0.9320 |
+| pseudo/canonical | bbox-only | 10.642 | 1.383 | 0.9409 | 28.38 | 0.9460 |
+| pseudo/canonical | height-only | 11.230 | 1.391 | 0.9369 | 30.97 | 0.9306 |
+| pseudo/canonical | bbox-and-height | 11.434 | 1.389 | 0.9369 | 29.59 | 0.9301 |
+
+| Condition | Profile | BBox IoU | Height MAE (cm) |
+| --- | --- | --- | --- |
+| gt/raw | bbox-only | 0.4839 | — |
+| gt/raw | height-only | — | 13.60 |
+| gt/raw | bbox-and-height | 0.4893 | 14.08 |
+| gt/canonical | bbox-only | 0.4770 | — |
+| gt/canonical | height-only | — | 13.37 |
+| gt/canonical | bbox-and-height | 0.5099 | 13.19 |
+| pseudo/raw | bbox-only | 0.6291 | — |
+| pseudo/raw | height-only | — | 13.03 |
+| pseudo/raw | bbox-and-height | 0.6363 | 12.56 |
+| pseudo/canonical | bbox-only | 0.6145 | — |
+| pseudo/canonical | height-only | — | 12.69 |
+| pseudo/canonical | bbox-and-height | 0.5945 | 13.15 |
+
+### Interpretation
+
+Adding bbox with height disabled lowered corner error in all four conditions. Angle MAE barely changed in GT/raw (13.534° to 13.506°) and fell more in GT/canonical and pseudo/raw. The effect of height alone varied by condition. The bbox benefit was consistent for corner localization, while its impact on angle depended on depth supervision and corner order.
 
 ## 起動と評価記録 / Launcher and results
 
