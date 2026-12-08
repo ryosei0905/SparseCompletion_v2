@@ -55,15 +55,15 @@ def control_with_entrance(output, folder, rows, lock, csv_path, coco):
     return [{**row, **diagnostics[str(row["seed"])]} for row in rows]
 
 
-def write_comparison(output, condition, control_rows, weighted_rows, reference_hash):
+def write_comparison(output, condition, control_rows, experiment_rows, reference_hash, *, profile):
     entrance_keys = tuple(key for key in control_rows[0] if key.startswith("entrance_"))
     metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", *entrance_keys)
     control_by_seed = {str(row["seed"]): row for row in control_rows}
     records, summary = [], {}
-    for profile, rows in (("uniform", control_rows), ("near-2x", weighted_rows)):
+    for name, rows in (("uniform", control_rows), (profile, experiment_rows)):
         for row in rows:
             seed = str(row["seed"])
-            record = {"profile": profile, "condition": condition, "seed": seed,
+            record = {"profile": name, "condition": condition, "seed": seed,
                       "selected_epoch": int(row["selected_epoch"])}
             for key in metrics:
                 value = float(row[key]) if row.get(key) not in ("", None) else None
@@ -72,7 +72,7 @@ def write_comparison(output, condition, control_rows, weighted_rows, reference_h
                 record[f"delta_{key}"] = value - float(prior) if value is not None and prior not in ("", None) else None
             records.append(record)
         group = records[-len(rows):]
-        summary[profile] = {
+        summary[name] = {
             "selected_epochs": {row["seed"]: row["selected_epoch"] for row in group},
             "mean": {key: mean(row[key] for row in group)
                      for key in metrics if all(row[key] is not None for row in group)},
@@ -93,39 +93,42 @@ def write_comparison(output, condition, control_rows, weighted_rows, reference_h
     print(f"Comparison saved: {outfile}", flush=True)
 
 
-def run(condition, rows, coco, dataset, control, reference, reference_hash, teacher_hash):
+def run(condition, rows, coco, dataset, control, reference, reference_hash, teacher_hash,
+        *, output_root, profile, loss_options, extra_sources):
     source, order = condition.split("/")
-    output = OUTPUT / condition.replace("/", "_")
-    folder = output / "near-2x"
+    output = output_root / condition.replace("/", "_")
+    folder = output / profile
     control_folder, control_rows, control_lock = control
     csv_path = baseline.prepare_run(
         folder, rows, dataset,
-        extra_sources=("aux_ablation.py", "depth_near_range.py", "entrance_depth.py"),
+        extra_sources=("aux_ablation.py", "depth_near_range.py", "entrance_depth.py", *extra_sources),
         depth_source=source, kpt_order=order, model_options=MODEL_OPTIONS,
-        near_depth_range=list(NEAR_RANGE), reference_lock_sha256=reference_hash,
+        reference_lock_sha256=reference_hash, **loss_options,
         teacher_coverage_sha256=teacher_hash,
         control_selection_sha256=baseline.digest(control_folder / "selection_lock.json"),
         control_test_sha256=baseline.digest(control_folder / "test_results.csv"),
     )
     if (folder / "test_summary.json").is_file():
-        print(f"Reusing completed near-2x | {condition}", flush=True)
+        print(f"Reusing completed {profile} | {condition}", flush=True)
     else:
-        print(f"Training near-2x | {condition} | {source} depth [2, 5) m", flush=True)
+        print(f"Training {profile} | {condition}", flush=True)
         runs = {seed: baseline.train_seed(seed, csv_path, coco, output_root=folder,
                                          depth_source=source, kpt_order=order,
-                                         model_options=MODEL_OPTIONS, near_depth_range=NEAR_RANGE)
+                                         model_options=MODEL_OPTIONS, **loss_options)
                 for seed in baseline.SEEDS}
         baseline.finalize(runs, csv_path, coco, output_root=folder, reference=reference,
                           reference_hash=reference_hash, model_options=MODEL_OPTIONS,
                           entrance_breakdown=True)
     lock = baseline.read_json(folder / "selection_lock.json")
-    weighted = baseline.checked_test_results(folder, condition, lock)
+    trained = baseline.checked_test_results(folder, condition, lock)
     uniform = control_with_entrance(output, control_folder, control_rows, control_lock, csv_path, coco)
-    write_comparison(output, condition, uniform, weighted, reference_hash)
+    write_comparison(output, condition, uniform, trained, reference_hash, profile=profile)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(*, output_root=OUTPUT, profile="near-2x", loss_options=None, extra_sources=(), description=__doc__):
+    if loss_options is None:
+        loss_options = {"near_depth_range": list(NEAR_RANGE)}
+    parser = argparse.ArgumentParser(description=description)
     default = baseline.ROOT / "data"
     if not default.is_dir():
         default = baseline.ROOT.parent / "SparseCompletion_data"
@@ -143,11 +146,13 @@ def main():
     inputs = {"gt": (rows, None)}
     if any(c.startswith("pseudo/") for c in conditions):
         inputs["pseudo"] = teacher_manifest(rows)
-    controls = {c: matched_control(c, inputs[c.split("/")[0]][0], dataset, reference_hash,
-                                  inputs[c.split("/")[0]][1]) for c in conditions}
+    controls = {}
+    for condition in conditions:
+        run_rows, teacher_hash = inputs[condition.split("/")[0]]
+        controls[condition] = matched_control(condition, run_rows, dataset, reference_hash, teacher_hash)
     if args.verify:
         print(json.dumps({
-            "dataset": dataset, "conditions": conditions, "near_depth_range": NEAR_RANGE,
+            "dataset": dataset, "conditions": conditions, "profile": profile, **loss_options,
             "model_options": MODEL_OPTIONS, "control_epochs": {
                 c: {row["seed"]: row["selected_epoch"] for row in controls[c][1]} for c in conditions},
             "new_runs": len(conditions) * len(baseline.SEEDS),
@@ -161,11 +166,12 @@ def main():
     torch.set_float32_matmul_precision("highest")
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    with FileLock(str(OUTPUT / "run.lock"), timeout=0):
+    output_root.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(output_root / "run.lock"), timeout=0):
         for condition in conditions:
             run_rows, teacher_hash = inputs[condition.split("/")[0]]
-            run(condition, run_rows, coco, dataset, controls[condition], reference, reference_hash, teacher_hash)
+            run(condition, run_rows, coco, dataset, controls[condition], reference, reference_hash, teacher_hash,
+                output_root=output_root, profile=profile, loss_options=loss_options, extra_sources=extra_sources)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,37 @@
-# 近距離深度の損失重み検証 / Near-range depth loss weighting
+# 入口の局所深度損失 / Local entrance depth supervision
+
+[日本語](#入口損失の学習手順) | [English](#entrance-loss-training)
+
+## 入口損失の学習手順
+
+**目的**　等重みの全画面深度損失に入口の局所損失だけを追加し、実際の案内に使う入口距離を改善できるかを確かめる。対照は補助タスク検証の `main-only` の同一条件・同一seed。共通の4点座標・信号・横断歩道の有無の出力を使う。
+
+**入口損失**　正解ラベルの手前側2点の中点で最大9×9画素を切り出す。有効な教師画素が10個以上、かつその深度中央値が2 m以上5 m未満の対象に限り、同じ窓の予測深度中央値との誤差をSmooth L1（`beta=0.5 m`、損失係数1.0）で学ぶ。窓は画像内に切り詰める。GTはセンサ深度、pseudoは元の較正済み擬似深度を教師に使う。canonicalでも正解アノテーションの手前側2点から同じように窓を作る。局所項は最初のエポックから加え、全画面のSoftDeltaは等重みとする。推論時は同じ出力とモデル構造を使う。
+
+```powershell
+# 今回まず比較するGT/raw
+.\START_DEPTH_ENTRANCE.cmd --condition gt/raw
+# 指定条件の確認のみ
+.\START_DEPTH_ENTRANCE.cmd --condition gt/raw --verify
+# 全4条件
+.\START_DEPTH_ENTRANCE.cmd
+# 複数条件を選択
+.\START_DEPTH_ENTRANCE.cmd --condition gt/canonical pseudo/raw pseudo/canonical
+```
+
+引数なし、または `--condition all` は `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical` を順に実行する。1条件は100エポック×3 seed、全4条件は計1,200エポック。seed 42・43・44、FP32、バッチ32、`final`（3,727 / 528 / 1,074枚）、検証スコアによる重み選定は従来と共通。中断後は同じコマンドで再開できる。完了済みの条件は保存済み重みとテスト結果を検証して再利用する。Python、共有データ、および等重み対照は既存の環境・記録を使う。
+
+**結果と考察**　入口損失の本学習は開始待ち。比較表は `.local/depth_entrance_loss_v1/<condition>/comparison.csv` と `comparison.json`。推定入口位置の距離MAE・P90を主に見て、正解入口位置での誤差、2～5 m深度RMSE、角度MAE、信号クラス別の適合率・再現率・F1を同じテストで確認する。全条件の深度評価は実センサを基準とする。
+
+## Entrance loss training
+
+The entrance-only arm adds Smooth L1 supervision on the predicted depth median around the labelled near-side midpoint to the uniform full-image SoftDelta loss. The clipped patch has a radius of four pixels. It is eligible when at least ten valid reference pixels are present and their median depth lies in `[2, 5)` m. Use sensor targets for GT and the same calibrated targets as the pseudo control for pseudo conditions. The model architecture and the inference path are shared with the uniform control.
+
+Run `START_DEPTH_ENTRANCE.cmd --condition gt/raw` for the planned first comparison, or omit the argument to run all four conditions. Multiple condition names can be listed after `--condition`. Append `--verify` to check inputs and reuse the same command to resume. The common protocol uses 100 epochs per seed, seeds 42/43/44, FP32, batch size 32 and the original validation score. Weighted-run results are pending. Per-condition entrance and multitask comparisons are saved under `.local/depth_entrance_loss_v1`.
+
+## 先行した近距離重みの検証 / Earlier near-range weighting experiment
+
+この節の実行・再開には `2026-12-08-depth-near-range-v1` を使う。Run or resume this earlier experiment from that branch.
 
 [日本語](#近距離実験の学習手順) | [English](#near-range-training-instructions)
 
@@ -25,7 +58,7 @@
 
 **評価と出力**　角度・信号の通常指標と距離帯別RMSEを `.local/depth_near_range_v1/<condition>/comparison.csv` と `comparison.json` に保存する。フォルダ名は `gt_raw`、`gt_canonical`、`pseudo_raw`、`pseudo_canonical`。差分は同じ条件・seedの対照を引いた値。valid/testの深度評価は全条件で実センサを基準にする。入口距離MAE・P90・件数は、2～5 mの入口について正解位置と推定位置の両方で報告する。入口は名前付きの手前側2点の中点で、canonicalではテスト時だけラベルの点順対応を使って取り出す。センサ正解は0.5 m以上の有効画素の最大9×9近傍の中央値。推定深度も各位置の最大9×9近傍で読む。入口指標はラベル付き対象の診断で、実機での対象選択や通知は評価に含まれない。
 
-**現時点の結果**　対照の角度MAEは13.534°、2～5 m RMSEは0.745 m、信号macro F1は0.9057。近距離2倍の本学習は開始待ち。近距離の改善と同時に、ほかの距離帯・角度・信号への影響を確認する。
+**先行実験の結果**　GT/rawの2～5 m RMSEは0.745→0.695 m、推定入口MAEは1.391→1.183 m。pseudo/rawの2～5 m RMSEは1.401→1.385 m、推定入口MAEは2.066→2.015 m。各3 seedのテスト平均。
 
 ## Near-range training instructions
 
@@ -35,7 +68,7 @@
 
 Run `START_DEPTH_NEAR_RANGE.cmd` to train all four conditions, or pass one or more names with `--condition`, such as `--condition gt/raw pseudo/raw`. Add `--verify` to check inputs and archived controls without training. Rerun the same command to resume. Set `SPARSECOMPLETION_PYTHON` to override the existing training environment, or pass `--data-root <path>` to override the dataset location.
 
-Results are saved in one folder per condition under `.local/depth_near_range_v1`. The paired comparison includes distance-band depth errors, axial angle error, per-class signal metrics and entrance diagnostics. For canonical entrance diagnostics, match the canonical prediction slots back to named points using the test annotation order. The archived GT/raw control recorded **13.534°** angle MAE, **0.745 m** near-range RMSE and **0.9057** signal macro F1. Weighted-run results are pending.
+Results are saved in one folder per condition under `.local/depth_near_range_v1`. The paired comparison includes distance-band depth errors, axial angle error, per-class signal metrics and entrance diagnostics. For canonical entrance diagnostics, match the canonical prediction slots back to named points using the test annotation order. For GT/raw, the 2–5 m RMSE improved from 0.745 to 0.695 m and predicted-entrance MAE from 1.391 to 1.183 m. The corresponding pseudo/raw results were 1.401 to 1.385 m and 2.066 to 2.015 m.
 
 ## 比較に用いる補助タスク検証 / Control experiment
 

@@ -109,7 +109,7 @@ def select(history, reference):
 
 
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
-               model_options=None, near_depth_range=None):
+               model_options=None, near_depth_range=None, entrance_depth_settings=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -126,6 +126,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
         cfg["model_options"] = model_options
     if near_depth_range is not None:
         cfg["near_depth_range"] = near_depth_range
+    if entrance_depth_settings is not None:
+        cfg["entrance_depth_settings"] = entrance_depth_settings
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")

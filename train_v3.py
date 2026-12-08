@@ -29,6 +29,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
+from entrance_depth import entrance_depth_loss
 from model import MultiTaskNet
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
@@ -47,10 +48,13 @@ def train(cfg, *, resume=None, epoch_hook=None):
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
+    entrance_settings = cfg.get("entrance_depth_settings")
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
-    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
+    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
+                               return_raw_keypoints=entrance_settings is not None and cfg["kpt_order"] == "canonical",
+                               **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
                              **ds_kw)
@@ -70,6 +74,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
     has_bbox = hasattr(model, "bbox_head")
     has_height = hasattr(model, "height_head")
     near_range = cfg.get("near_depth_range")
+    if entrance_settings is not None and near_range is not None:
+        raise ValueError("The entrance-only experiment uses uniformly weighted full-image depth")
     if near_range is not None:
         if cfg["depth_loss_name"] != "softdelta":
             raise ValueError("Near-range weighting requires SoftDeltaLoss")
@@ -93,9 +99,10 @@ def train(cfg, *, resume=None, epoch_hook=None):
     os.makedirs(cfg["ckpt_dir"], exist_ok=True)
     log_f = open(log_dir/f'{name}.csv', "a" if start else "w", newline="",encoding='utf-8')
     log_w = csv.writer(log_f)
+    entrance_column = ["depth_entrance"] if entrance_settings is not None else []
     if not start:
         log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+                        "lr", "det_active"] + entrance_column + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
 
     history = []
     metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
@@ -108,6 +115,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
+        if entrance_settings is not None:
+            agg["depth_entrance"] = 0.0
         n = 0
         for batch in dl:
             for k in batch:
@@ -121,6 +130,14 @@ def train(cfg, *, resume=None, epoch_hook=None):
                 l_depth, _, _ = depth_loss_fn(depth_fn, out["depth"], batch, w_teacher=0.0)
             loss = cfg["w_depth"] * l_depth
             agg["depth"] += float(l_depth.detach())
+            if entrance_settings is not None:
+                local_depth = entrance_depth_loss(
+                    out["depth"], batch, use_teacher=use_teacher,
+                    radius=entrance_settings["radius"], min_pixels=entrance_settings["min_pixels"],
+                    beta=entrance_settings["beta"],
+                )
+                loss = loss + entrance_settings["weight"] * local_depth
+                agg["depth_entrance"] += float(local_depth.detach())
 
             if use_det:
                 l_obj, l_bbox, l_kpt, l_light, _, _, iou = detection_loss(
@@ -146,6 +163,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
                              final_breakdown=epoch_hook is not None)
         sec = time.time() - t0
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
+              + (f" entrance {row['depth_entrance']:.3f}" if entrance_settings is not None else "")
               + (f" kpt {row['kpt']:.4f}" if use_det else "")
               + (f" iou {row['iou']:.3f}" if use_det and has_bbox else "")
               + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
@@ -154,6 +172,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
         log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"] if has_bbox else None,
                         row["iou"] if has_bbox else None, row["kpt"], row["light"],
                         row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
+                       + [row[key] for key in entrance_column]
                        + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)])
         log_f.flush()
         if epoch_hook is not None:
