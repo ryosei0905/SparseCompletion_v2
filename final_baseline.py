@@ -108,7 +108,8 @@ def select(history, reference):
                key=lambda row: (score(row, reference), -row["epoch"]))
 
 
-def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw", model_options=None):
+def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
+               model_options=None, near_depth_range=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -123,6 +124,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
            "log_dir": str(folder)}
     if model_options is not None:
         cfg["model_options"] = model_options
+    if near_depth_range is not None:
+        cfg["near_depth_range"] = near_depth_range
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -152,7 +155,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
     return history, weights, run_name(cfg)
 
 
-def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None, model_options=None):
+def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None,
+             model_options=None, entrance_breakdown=False):
     output_root = output_root or RESULTS
     if reference is None:
         reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
@@ -189,12 +193,13 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
             temporary.write_bytes(checkpoint.read_bytes())
             temporary.replace(selected)
         result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True,
-                               model_options=model_options)
+                               model_options=model_options, entrance_breakdown=entrance_breakdown)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
                  "point_angle_nonshort_mae_deg", "light_acc", "kpt_px_canon", "objectness_f1",
-                 "mean_iou", "height_mae_cm") or key.endswith(("_precision", "_recall", "_f1")))]
+                   "mean_iou", "height_mae_cm") or key.startswith("entrance_")
+                   or key.endswith(("_precision", "_recall", "_f1")))]
     write_json(output_root / "test_summary.json", {
         "dataset_id": DATASET_ID, "seeds": list(SEEDS), "test_images": SPLIT_SIZES["test"],
         "selected_epochs": {seed: entry["epoch"] for seed, entry in lock["selected"].items()},

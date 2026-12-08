@@ -24,6 +24,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn, IMG_SIZE
+from entrance_depth import EntranceDepthMetrics
 from model import MultiTaskNet
 from box_ops import cxcywh_to_xyxy, box_iou
 from evaluate import compute_depth_metrics, compute_depth_metrics_zoned, ZONES
@@ -58,7 +59,7 @@ def _pairwise_mean(xy):
 
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
-                   final_breakdown=False):
+                   final_breakdown=False, entrance_breakdown=False):
     model.eval()
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False,
                     num_workers=num_workers, collate_fn=collate_fn)
@@ -76,6 +77,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     corner_sum = torch.zeros(4); spread_sum = spread_n = 0.0
     height_errors=[];object_cm=torch.zeros(4,dtype=torch.long)
     measure_angle = include_test_metrics and getattr(ds, 'kpt_order', None) == 'raw'
+    if entrance_breakdown and not measure_angle:
+        raise ValueError("Entrance diagnostics require raw four-point labels")
+    entrance = EntranceDepthMetrics() if entrance_breakdown else None
     angle_sum, angle_count, invalid_predictions = 0., 0, 0
     nonshort_sum, nonshort_count = 0., 0
 
@@ -120,6 +124,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         # ---- keypoint: hanya slot terisi dengan 4 titik visible ----
         vis_all = (batch["keypoints"][..., 2] > 0.5).all(-1)          # [B,M]
         sel = slot & vis_all
+        if entrance is not None:
+            entrance.add(out["keypoints_reg"], batch["keypoints"], out["depth"],
+                         batch["depth"], batch["depth_mask"], sel)
         if sel.any():
             pr = out["keypoints_reg"][sel] * scale                     # [N,4,2] px
             gt = batch["keypoints"][sel][..., :2] * scale
@@ -188,6 +195,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     tp,fp,fn,tn=object_cm.tolist()
     res.update(objectness_tp=tp,objectness_fp=fp,objectness_fn=fn,objectness_tn=tn,
                objectness_precision=tp/max(tp+fp,1),objectness_recall=tp/max(tp+fn,1),objectness_f1=2*tp/max(2*tp+fp+fn,1))
+    if entrance is not None:
+        res.update(entrance.summary())
     return res
 
 
@@ -204,7 +213,9 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  model_options=None):
+                  model_options=None, entrance_breakdown=False):
+    if entrance_breakdown and split != "test":
+        raise ValueError("Entrance diagnostics are restricted to the test split")
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
@@ -214,7 +225,8 @@ def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations
                          max_objects=max_objects, **(model_options or {})).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
     res = evaluate_model(model, ds, device, num_workers=num_workers,
-                         include_test_metrics=split == "test", final_breakdown=final_breakdown)
+                         include_test_metrics=split == "test", final_breakdown=final_breakdown,
+                         entrance_breakdown=entrance_breakdown)
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 

@@ -69,7 +69,13 @@ def train(cfg, *, resume=None, epoch_hook=None):
                          max_objects=cfg["max_objects"], **cfg.get("model_options", {})).to(device)
     has_bbox = hasattr(model, "bbox_head")
     has_height = hasattr(model, "height_head")
-    depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
+    near_range = cfg.get("near_depth_range")
+    if near_range is not None:
+        if use_teacher or cfg["depth_loss_name"] != "softdelta":
+            raise ValueError("Near-range weighting requires sensor GT and SoftDeltaLoss")
+        depth_fn = SoftDeltaLoss(near_range=near_range).to(device)
+    else:
+        depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg["lr"] * 10, epochs=cfg["epochs"],

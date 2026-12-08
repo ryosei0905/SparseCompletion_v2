@@ -25,13 +25,14 @@ class LogRMSE(nn.Module):
         return calc
     
 class SoftDeltaLoss(nn.Module):
-    def __init__(self, threshold=1.25, k=10.0):
+    def __init__(self, threshold=1.25, k=10.0, *, near_range=None):
         super().__init__()
         self.name = 'SoftDeltaLoss'
         self.tau = np.log(threshold)
         self.k = k
         self.eps = 1e-6
         self.berhu = BerHuLoss()
+        self.near_range = near_range
 
     def forward(self, input, target, mask=None, interpolate=True):
         if interpolate:
@@ -45,6 +46,9 @@ class SoftDeltaLoss(nn.Module):
         input = input.clamp(min=self.eps)
         target = target.clamp(min=self.eps)
 
+        if self.near_range is not None:
+            return self._weighted(input, target)
+
         # berhu: input/target sudah di-mask & sudah diproses -> mask=None, interpolate=False
         berhu_calc = self.berhu(torch.log(input), torch.log(target), mask=None, interpolate=False)
 
@@ -55,6 +59,24 @@ class SoftDeltaLoss(nn.Module):
         deltaloss = torch.relu(torch.abs(g) - self.tau).mean()
         return self.k * (torch.sqrt(Dg) + deltaloss)
 
+    def _weighted(self, input, target):
+        if target.numel() == 0:
+            return input.sum() * 0.0
+
+        near_min, near_max, near_weight = self.near_range
+        log_input, log_target = input.log(), target.log()
+        error = log_input - log_target
+        weights = 1.0 + (near_weight - 1.0) * ((target >= near_min) & (target < near_max)).to(error.dtype)
+        weight_sum = weights.sum()
+        mean_error = (weights * error).sum() / weight_sum
+        # This denominator reproduces the original sample variance for uniform weights.
+        degrees = weight_sum - weights.square().sum() / weight_sum
+        variance = (weights * (error - mean_error).square()).sum() / degrees.clamp_min(self.eps)
+
+        berhu = self.berhu(log_input, log_target, interpolate=False, weights=weights)
+        delta = (weights * torch.relu(error.abs() - self.tau)).sum() / weight_sum
+        return self.k * (torch.sqrt((variance + 0.15 * berhu).clamp_min(self.eps)) + delta)
+
 
 class BerHuLoss(nn.Module):  # Main loss function used in AdaBins paper
     
@@ -62,7 +84,7 @@ class BerHuLoss(nn.Module):  # Main loss function used in AdaBins paper
         super(BerHuLoss, self).__init__()
         self.name = 'BerHuLoss'
 
-    def forward(self, input, target, mask=None, interpolate=True):
+    def forward(self, input, target, mask=None, interpolate=True, *, weights=None):
         if interpolate:
             input = nn.functional.interpolate(input, target.shape[-2:], mode='bilinear', align_corners=True)
 
@@ -74,6 +96,11 @@ class BerHuLoss(nn.Module):  # Main loss function used in AdaBins paper
         max_val = abs_value.max()
         
         condition = 0.2 * max_val
+        if weights is not None:
+            safe_condition = condition.clamp_min(torch.finfo(abs_value.dtype).tiny)
+            quadratic = (abs_value.square() + condition.square()) / (2 * safe_condition)
+            per_pixel = torch.where(abs_value > condition, quadratic, abs_value)
+            return (weights * per_pixel).sum() / weights.sum()
         
         L2_loss = ((abs_value**2+condition**2)/(2*condition))
         
