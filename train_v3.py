@@ -71,8 +71,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
     has_height = hasattr(model, "height_head")
     near_range = cfg.get("near_depth_range")
     if near_range is not None:
-        if use_teacher or cfg["depth_loss_name"] != "softdelta":
-            raise ValueError("Near-range weighting requires sensor GT and SoftDeltaLoss")
+        if cfg["depth_loss_name"] != "softdelta":
+            raise ValueError("Near-range weighting requires SoftDeltaLoss")
         depth_fn = SoftDeltaLoss(near_range=near_range).to(device)
     else:
         depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)

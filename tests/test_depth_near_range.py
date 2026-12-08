@@ -6,6 +6,7 @@ import torch
 
 from entrance_depth import EntranceDepthMetrics, patch_median
 from loss import SoftDeltaLoss
+from train_teacher_only import depth_loss_teacher_only
 
 
 class NearRangeLossTests(unittest.TestCase):
@@ -49,6 +50,18 @@ class NearRangeLossTests(unittest.TestCase):
             self.assertTrue(torch.isfinite(value).item())
             self.assertTrue(torch.isfinite(pred.grad).all().item())
 
+    def test_pseudo_weight_uses_the_teacher_and_ignores_missing_labels(self):
+        prediction = torch.tensor([[2.5, 4.5, 6.0], [4.0, 4.0, 4.0]], requires_grad=True)
+        teacher = torch.tensor([[1.5, 3.0, 6.5], [0.0, 0.0, 0.0]])
+        batch = {"teacher": teacher, "depth": torch.full_like(teacher, 3.0),
+                 "has_teacher": torch.tensor([[1.0], [0.0]])}
+        criterion = SoftDeltaLoss(near_range=(2., 5., 2.))
+        value, _, _ = depth_loss_teacher_only(criterion, prediction, batch)
+        expected = criterion(prediction[:1], teacher[:1], interpolate=False)
+        torch.testing.assert_close(value, expected)
+        value.backward()
+        torch.testing.assert_close(prediction.grad[1], torch.zeros(3))
+
 
 class EntranceDepthTests(unittest.TestCase):
     def test_patch_clips_at_edge_and_respects_sensor_mask(self):
@@ -74,6 +87,17 @@ class EntranceDepthTests(unittest.TestCase):
         self.assertEqual(info["entrance_2-5m_count"], 1)
         self.assertEqual(info["entrance_2-5m_gt_position_mae_m"], 1.)
         self.assertEqual(info["entrance_2-5m_predicted_position_mae_m"], 2.)
+
+    def test_canonical_order_is_reversed_using_the_named_labels(self):
+        sensor = torch.full((1, 1, 32, 32), 3.)
+        model_depth = torch.full_like(sensor, 5.)
+        model_depth[:, :, :, :16] = 4.
+        gt = torch.tensor([[[[.8, .7], [.9, .7], [.2, .6], [.3, .6]]]])
+        canonical_order = torch.tensor([2, 3, 1, 0])
+        stat = EntranceDepthMetrics()
+        stat.add(gt[:, :, canonical_order], gt, model_depth, sensor, torch.ones_like(sensor),
+                 torch.tensor([[True]]), raw_order=canonical_order.argsort()[None, None])
+        self.assertEqual(stat.summary()["entrance_2-5m_predicted_position_mae_m"], 1.)
 
 
 if __name__ == "__main__":

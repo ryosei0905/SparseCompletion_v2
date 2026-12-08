@@ -4,36 +4,38 @@
 
 ## 近距離実験の学習手順
 
-**目的**　GT/rawの単一マルチタスクモデルで、2～5 mの深度誤差を減らせるかを検証する。角度と信号への影響もseedごとに比較する。
+**目的**　単一マルチタスクモデルで、2～5 mの深度誤差を減らせるかを検証する。GT/pseudoとraw/canonicalを組み合わせた各条件で、角度と信号への影響もseedごとに比較する。
 
-**方法**　有効なセンサ深度が `2.0 m以上・5.0 m未満` の画素を2倍、ほかの有効画素を1倍とする。元のSoftDelta損失の対数残差分散、BerHu、許容差を超える誤差に同じ画素重みを適用する。平均項は重みの合計で正規化し、分散は等重みの場合に元の標本分散に一致するよう補正する。外側の深度タスク係数、4点座標・信号・有無の損失、モデル構造は対照と共通。bbox、カメラ高さ、外部信号画像、中点・角度の追加損失は対照に含まれない。
+**方法**　教師深度が `2.0 m以上・5.0 m未満` の画素を2倍、ほかの有効画素を1倍とする。GT条件の範囲判定にはセンサ値、pseudo条件には従来と同じ較正済み擬似深度を使う。pseudoで教師が欠落した画像は従来どおり深度損失の対象から外す。元のSoftDelta損失の対数残差分散、BerHu、許容差を超える誤差に同じ画素重みを適用する。平均項は重みの合計で正規化し、分散は等重みの場合に元の標本分散に一致するよう補正する。外側の深度タスク係数、4点座標・信号・有無の損失、モデル構造は対応する対照と共通。
 
-- 対照は `2026-12-01-auxiliary-task-ablation-v1` の保存済み `main-only / GT/raw`。画像とラベル、seed、選定基準、重みのハッシュを確認して再利用する。
-- `final` の train 3,727枚、valid 528枚、test 1,074枚を使用。seed 42・43・44、各100エポック、FP32（TF32無効）、バッチ32。新規学習は近距離2倍の3回、計300エポック。
+- 対照は `2026-12-01-auxiliary-task-ablation-v1` の保存済み `main-only`。同じ教師・点順・seedの重みを、データ、選定基準、ハッシュを照合して再利用する。pseudoでは既存の学習用擬似深度も照合する。
+- `final` の train 3,727枚、valid 528枚、test 1,074枚を使用。seed 42・43・44、各100エポック、FP32（TF32無効）、バッチ32。1条件は3回で計300エポック、全4条件は12回で計1,200エポック。
 - 重みは従来と同じ検証スコアで選ぶ。移入元GT/rawの100エポック目の3 seed平均に対する、2中点角度MAE・2～5 m深度RMSE・信号macro F1の相対改善率の平均を使う。
 
 ```powershell
 .\START_DEPTH_NEAR_RANGE.cmd --verify
 .\START_DEPTH_NEAR_RANGE.cmd
+.\START_DEPTH_NEAR_RANGE.cmd --condition gt/raw
+.\START_DEPTH_NEAR_RANGE.cmd --condition gt/canonical pseudo/raw pseudo/canonical
 ```
 
-`--verify` はデータ・対照重み・CUDAを確認する。引数なしで全3 seedを順番に学習する。中断後は同じコマンドで再開する。各エポックの重み、検証ログ、選定重み、最終テストを保存し、完了済みの条件は重みとテスト記録を検証して再利用する。
+`--verify` は指定条件のデータ・対照重み・CUDAを確認する。引数なし、または `--condition all` で全4条件を順に学習する。中断後は同じコマンドで再開する。各エポックの重み、検証ログ、選定重み、最終テストを保存し、完了済みの条件は重みとテスト記録を検証して再利用する。
 
 データは `data` または隣接する `SparseCompletion_data` を使う。別の場所の場合は `--data-root <path>` を指定する。Pythonは既存の `teacher-training` 環境を使う。場所を指定する場合は環境変数 `SPARSECOMPLETION_PYTHON` を設定する。対照と検証スコアの元記録は既存の `.local` に必要。
 
-**評価と出力**　2～5 m、5～10 m、10～20 mの深度RMSE、2中点角度MAE、信号のクラス別適合率・再現率・F1、macro F1を `.local/depth_near_range_v1/gt_raw/comparison.csv` と `comparison.json` に保存する。差分は同じseedの対照を引いた値。通常のモデル評価に加え、2～5 mの入口距離MAE・P90・件数を、正解の入口位置と推定した入口位置の両方で報告する。入口は名前付きの手前側2点の中点。センサ正解は、通常の深度評価と同じく0.5 m以上の有効画素を使って、最大9×9近傍の中央値を求める。モデルの推定値も各位置の最大9×9近傍から求める。入口指標はラベル付き対象によるモデル単体の診断で、対象選択や通知を含むアプリ実測とは別に扱う。
+**評価と出力**　角度・信号の通常指標と距離帯別RMSEを `.local/depth_near_range_v1/<condition>/comparison.csv` と `comparison.json` に保存する。フォルダ名は `gt_raw`、`gt_canonical`、`pseudo_raw`、`pseudo_canonical`。差分は同じ条件・seedの対照を引いた値。valid/testの深度評価は全条件で実センサを基準にする。入口距離MAE・P90・件数は、2～5 mの入口について正解位置と推定位置の両方で報告する。入口は名前付きの手前側2点の中点で、canonicalではテスト時だけラベルの点順対応を使って取り出す。センサ正解は0.5 m以上の有効画素の最大9×9近傍の中央値。推定深度も各位置の最大9×9近傍で読む。入口指標はラベル付き対象の診断で、実機での対象選択や通知は評価に含まれない。
 
 **現時点の結果**　対照の角度MAEは13.534°、2～5 m RMSEは0.745 m、信号macro F1は0.9057。近距離2倍の本学習は開始待ち。近距離の改善と同時に、ほかの距離帯・角度・信号への影響を確認する。
 
 ## Near-range training instructions
 
-**Objective.** Test whether weighting valid sensor depths in `[2, 5)` metres improves near-range depth in the GT/raw multitask model, and measure the effect on crosswalk orientation and pedestrian-signal classification.
+**Objective.** Test whether weighting depth targets in `[2, 5)` metres improves near-range depth in each of the four GT/pseudo × raw/canonical conditions, and measure the effect on crosswalk orientation and pedestrian-signal classification.
 
-**Method.** Use pixel weight 2 in the target range and 1 for other valid depths. Apply it to the original SoftDelta log-residual variance, BerHu and threshold-excess terms. Normalize by total weight and correct the variance so uniform weights recover sample variance. Reuse the `main-only / GT/raw` control with four keypoints and objectness. Both arms use the same architecture, task coefficients, `final` split (3,727/528/1,074), 100 epochs, seeds 42/43/44, FP32 without TF32, batch size 32, and the three-task validation score. The experiment adds three runs.
+**Method.** Use weight 2 in the target range and 1 at other valid pixels, based on the sensor target in GT or the calibrated teacher target in pseudo. Apply the weights to the original SoftDelta terms. Reuse the matched `main-only` control for each condition with the same architecture, task coefficients, `final` split (3,727/528/1,074), 100 epochs, seeds 42/43/44, FP32 without TF32, batch size 32, and three-task validation score. Depth is evaluated against sensor readings in every condition. The experiment adds three runs per condition.
 
-Run `START_DEPTH_NEAR_RANGE.cmd --verify` to validate the dataset and control, or `START_DEPTH_NEAR_RANGE.cmd` to train all three seeds. Rerun the same command to resume. Set `SPARSECOMPLETION_PYTHON` to override the existing training environment, or pass `--data-root <path>` to override the dataset location.
+Run `START_DEPTH_NEAR_RANGE.cmd` to train all four conditions, or pass one or more names with `--condition`, such as `--condition gt/raw pseudo/raw`. Add `--verify` to check inputs and archived controls without training. Rerun the same command to resume. Set `SPARSECOMPLETION_PYTHON` to override the existing training environment, or pass `--data-root <path>` to override the dataset location.
 
-Results go to `.local/depth_near_range_v1/gt_raw`. The paired comparison includes depth by distance band, axial angle error, per-class signal metrics, and the error and coverage of depth sampled around the true or predicted entrance midpoint. The entrance reference is the median of valid sensor readings of at least 0.5 m in the patch around the ground-truth entrance, with a radius of four input pixels. The archived control recorded **13.534°** angle MAE, **0.745 m** near-range RMSE and **0.9057** signal macro F1. Weighted-run results are pending.
+Results are saved in one folder per condition under `.local/depth_near_range_v1`. The paired comparison includes distance-band depth errors, axial angle error, per-class signal metrics and entrance diagnostics. For canonical entrance diagnostics, match the canonical prediction slots back to named points using the test annotation order. The archived GT/raw control recorded **13.534°** angle MAE, **0.745 m** near-range RMSE and **0.9057** signal macro F1. Weighted-run results are pending.
 
 ## 比較に用いる補助タスク検証 / Control experiment
 

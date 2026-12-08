@@ -30,10 +30,12 @@ class EntranceDepthMetrics:
         self.near_count = 0
         self.errors = {"gt_position": [], "predicted_position": []}
 
-    def add(self, predictions, targets, predicted_depth, sensor_depth, sensor_mask, selected):
+    def add(self, predictions, targets, predicted_depth, sensor_depth, sensor_mask, selected, *, raw_order=None):
         slots = selected.nonzero(as_tuple=False).cpu().tolist()
         if not slots:
             return
+        if raw_order is not None:
+            predictions = predictions.gather(-2, raw_order.unsqueeze(-1).expand_as(predictions))
         dimensions = (predicted_depth.shape[-1], predicted_depth.shape[-2])
         predicted_midpoints = predictions[..., 2:, :2].mean(-2).cpu().numpy() * dimensions
         gt_midpoints = targets[..., 2:, :2].mean(-2).cpu().numpy() * dimensions

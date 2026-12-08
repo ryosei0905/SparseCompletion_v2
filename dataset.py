@@ -28,7 +28,7 @@ from PIL import Image
 import torch
 from torch.utils.data import Dataset
 
-from kpt_order import canonicalize
+from kpt_order import canonical_keypoint_order
 
 DEPTH_SCALE = 1.0 / 1000.0
 DEPTH_MIN, DEPTH_MAX = 0.001, 20.0
@@ -45,12 +45,13 @@ class CrossingDataset(Dataset):
     def __init__(self, csv_path, split, coco_json,
                     use_teacher=False, max_objects=4, img_size=IMG_SIZE,
                     depth_scale=DEPTH_SCALE, depth_min=0.001, depth_max=20.0,
-                    transform=None, kpt_order="raw", return_raw_keypoints=False):
+                    transform=None, kpt_order="raw", return_raw_keypoints=False, return_raw_order=False):
         # kpt_order: "raw"       = urutan keypoint apa adanya dari anotasi COCO
         #            "canonical" = diurutkan ulang ke [TL, TR, BL, BR] (kpt_order.py)
         assert kpt_order in ("raw", "canonical"), kpt_order
         self.kpt_order = kpt_order
-        self.return_raw_keypoints = return_raw_keypoints
+        self.return_raw_keypoints = return_raw_keypoints or return_raw_order
+        self.return_raw_order = return_raw_order and kpt_order == "canonical"
         self.use_teacher = use_teacher
         self.max_objects = max_objects
         self.img_size = img_size
@@ -120,6 +121,7 @@ class CrossingDataset(Dataset):
         bbox = torch.zeros(M, 4, dtype=torch.float32)
         kpts = torch.zeros(M, 4, 3, dtype=torch.float32)
         raw_kpts = torch.zeros_like(kpts) if self.return_raw_keypoints else None
+        raw_order = torch.arange(4).repeat(M, 1) if self.return_raw_order else None
         obj_mask = torch.zeros(M, dtype=torch.float32)
         obj_anns = [a for a in self.anns_by_fid.get(fid, []) if a["category_id"] == self.obj_cat_id]
 
@@ -139,7 +141,10 @@ class CrossingDataset(Dataset):
                 for j, (kx, ky, v) in enumerate(kp):
                     raw_kpts[si, j] = torch.tensor([kx / ow, ky / oh, float(v > 0)])
             if self.kpt_order == "canonical":
-                kp = canonicalize(kp)
+                order = canonical_keypoint_order(kp)
+                kp = [kp[j] for j in order]
+                if raw_order is not None and len(order) == 4:
+                    raw_order[si] = torch.as_tensor(order).argsort()
             for j, (kx, ky, v) in enumerate(kp):
                 kpts[si, j, 0] = kx/ow; kpts[si, j, 1] = ky/oh
                 kpts[si, j, 2] = 1.0 if v > 0 else 0.0
@@ -155,6 +160,8 @@ class CrossingDataset(Dataset):
         
         if raw_kpts is not None:
             sample["raw_keypoints"] = raw_kpts
+        if raw_order is not None:
+            sample["raw_order"] = raw_order
         if self.transform:
             sample = self.transform(sample)
             
@@ -169,6 +176,8 @@ def collate_fn(batch):
         
     if "raw_keypoints" in batch[0]:
         out["raw_keypoints"] = torch.stack([b["raw_keypoints"] for b in batch])
+    if "raw_order" in batch[0]:
+        out["raw_order"] = torch.stack([b["raw_order"] for b in batch])
     out["frame_id"] = [b["frame_id"] for b in batch]
     
     return out

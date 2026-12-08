@@ -77,8 +77,6 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     corner_sum = torch.zeros(4); spread_sum = spread_n = 0.0
     height_errors=[];object_cm=torch.zeros(4,dtype=torch.long)
     measure_angle = include_test_metrics and getattr(ds, 'kpt_order', None) == 'raw'
-    if entrance_breakdown and not measure_angle:
-        raise ValueError("Entrance diagnostics require raw four-point labels")
     entrance = EntranceDepthMetrics() if entrance_breakdown else None
     angle_sum, angle_count, invalid_predictions = 0., 0, 0
     nonshort_sum, nonshort_count = 0., 0
@@ -125,8 +123,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         vis_all = (batch["keypoints"][..., 2] > 0.5).all(-1)          # [B,M]
         sel = slot & vis_all
         if entrance is not None:
-            entrance.add(out["keypoints_reg"], batch["keypoints"], out["depth"],
-                         batch["depth"], batch["depth_mask"], sel)
+            entrance.add(out["keypoints_reg"], batch.get("raw_keypoints", batch["keypoints"]),
+                         out["depth"], batch["depth"], batch["depth_mask"], sel,
+                         raw_order=batch["raw_order"] if ds.kpt_order == "canonical" else None)
         if sel.any():
             pr = out["keypoints_reg"][sel] * scale                     # [N,4,2] px
             gt = batch["keypoints"][sel][..., :2] * scale
@@ -220,7 +219,8 @@ def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
-                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical")
+                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
+                         return_raw_order=entrance_breakdown and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
                          max_objects=max_objects, **(model_options or {})).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
