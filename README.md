@@ -98,3 +98,8 @@ Grid training is pending. The table above lists the saved three-seed means of th
 ### Interpretation
 
 The paired comparison measures the effect of adding the spatial grid to the four-point head. Evaluate corner and angle errors, MAE and P90 by target line length, near-range depth, and signal metrics by class.
+
+## TFLite変換 / TFLite export
+
+FP32・FP16の変換手順は [TFLite変換](TFLITE_EXPORT.md) を参照してください。
+See [TFLite export](TFLITE_EXPORT.md) for FP32 and FP16 conversion.
