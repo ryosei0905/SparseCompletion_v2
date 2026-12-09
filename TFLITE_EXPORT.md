@@ -32,3 +32,19 @@ Use `--branch <branch>` to select another local branch and `--profile <name>` to
 - 3クラス各1枚の検証画像で、PyTorchとONNXの整合、TFLiteの呼び出し、出力形状、有限値、FP32の深度以外の数値誤差、FP16テンソルの有無を確認します。深度出力差は最大値と各画像のP99を計測し、最大5 cmまたは各画像のP99で1 cmを超えたモデルにフラグを付けます。FP16でもPyTorchとの差と信号クラスの一致件数を記録します。
 
 The converter uses the existing `sparsecompletion-v5-convert` environment or the Python specified by `SPARSECOMPLETION_CONVERTER`. Outputs are stored under `.local/tflite_v2` with one FP32 file, one FP16 file and a JSON verification report per checkpoint. The report lists named outputs, shapes, and conversion errors on three validation images. Input is float32 in both files. Smartphone benchmarks and full test-split evaluation are separate from this export.
+
+## 保存したTFLiteのテスト評価 / Full test evaluation
+
+```powershell
+# All recorded exports, both precisions
+.\START_TFLITE_TEST.cmd
+
+# Example selection
+.\START_TFLITE_TEST.cmd --branch 2026-12-09-depth-lightweight-v1 --condition gt/raw --seed 42 --precision fp32 fp16
+```
+
+変換済みの全モデルを、自前の固定テスト 1,074 枚で評価します。ImVisible v1・v2は別に外部テスト1,044枚でも信号を評価します。PyTorch時と同じセンサ深度、点順、角度の定義を使い、信号のクラス別指標、長さ別の角度MAE、距離帯別RMSE、入口距離MAE・P90を記録します。出力を持たない指標には値を付けません。対応するPyTorch指標が保存されている場合は差分を併記します。
+
+保存先は `.local/tflite_test` です。試行単位の `test_comparison.csv` と条件別平均の `test_mean_by_condition.csv` を生成します。同じコマンドで、照合済みの完了結果から再開できます。 `--workers` で同時評価数、 `--threads` でTFLiteのモデルごとのCPUスレッド数を選択できます。
+
+The evaluator scores every recorded export on the 1,074-image in-house test. The ImVisible branches also use the separate 1,044-image external test for signal classification. Per-run and condition-level summaries are saved in `.local/tflite_test`. Matching completed results are reused on rerun.
