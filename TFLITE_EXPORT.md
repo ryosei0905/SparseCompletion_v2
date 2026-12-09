@@ -29,6 +29,6 @@ Use `--branch <branch>` to select another local branch and `--profile <name>` to
 - 既定の変換環境は `sparsecompletion-v5-convert`。別環境は `SPARSECOMPLETION_CONVERTER` にPythonの絶対パスを設定します。確認済みの構成は PyTorch 2.5.1、TensorFlow 2.19.0、ONNX 1.17.0、ONNX Runtime 1.20.1、onnx2tf 1.28.2です。
 - 選定記録と重みの既定ディレクトリは `.local`。別の場所は `--local`、画像マニフェストは `--manifest`、出力ルートは `--output` で指定します。出力の既定は `.local/tflite_v2/<branch>/<run>/seed_<seed>/` です。出力と検証記録が一致するペアは再実行時に再利用します。
 - TFLite入力は縦512 × 横256のNHWC、RGB float32、値域0～1。FP16は重みを半精度に格納する形式です。信号のクラス順は No-Light、Green、Red。出力の名前と形状は `tflite_report.json` に記録し、モデルに応じて4点・中点・角度ベクトル・bbox・高さの有無が変わります。canonicalの4点はアプリでもcanonicalとして扱います。
-- 3クラス各1枚の検証画像で、PyTorchとONNXの整合、TFLiteの呼び出し、出力形状、有限値、FP32誤差、FP16テンソルの有無を確認します。FP16ではPyTorchとの差と信号クラスの一致件数を記録します。試験の範囲は変換のスモークテストです。
+- 3クラス各1枚の検証画像で、PyTorchとONNXの整合、TFLiteの呼び出し、出力形状、有限値、FP32誤差、FP16テンソルの有無を確認します。FP32の深度差は最大5 cmかつ各画像のP99が1 cm以下を確認します。これは変換前後の差に使うスモークテスト上の判定幅です。FP16でもPyTorchとの差と信号クラスの一致件数を記録します。
 
 The converter uses the existing `sparsecompletion-v5-convert` environment or the Python specified by `SPARSECOMPLETION_CONVERTER`. Outputs are stored under `.local/tflite_v2` with one FP32 file, one FP16 file and a JSON verification report per checkpoint. The report lists named outputs, shapes, and conversion errors on three validation images. Input is float32 in both files. Smartphone benchmarks and full test-split evaluation are separate from this export.
