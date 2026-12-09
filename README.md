@@ -114,3 +114,8 @@ Representative GT/raw profiles on the same 1,074-image in-house test. Values are
 In the historical GT/raw setup with bbox and camera-height supervision, adding angle loss reduced the imported model's MAE from 13.719° to 11.612°. Signal V2 improved in-house macro F1 from 0.9057 to 0.9111 relative to the no-external-data main-only control. The combined effect of both changes remains an open experiment.
 
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
+
+## TFLite変換 / TFLite export
+
+FP32・FP16の変換手順は [TFLite変換](TFLITE_EXPORT.md) を参照してください。
+See [TFLite export](TFLITE_EXPORT.md) for FP32 and FP16 conversion.
