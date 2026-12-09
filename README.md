@@ -1,4 +1,57 @@
-# 近距離深度の損失重み検証 / Near-range depth loss weighting
+# マルチタスク学習の開始時期 / Multitask loss schedule
+
+[日本語](#学習順序の比較) | [English](#training-schedule-comparison) | [派生元の近距離深度実験 / Parent experiment](#近距離実験の学習手順)
+
+## 学習順序の比較
+
+**目的**　最初の5エポックを深度に使う従来の設定が、信号識別・横断歩道角度・近距離深度の最終成績にどう影響するかを調べる。
+
+| 比較条件 | 1～5エポック | 6～100エポック |
+|---|---|---|
+| `depth-first` | 深度のみ | 深度・信号・4点座標・横断歩道の有無 |
+| `joint-from-start` | 深度・信号・4点座標・横断歩道の有無 | 同左 |
+
+対照の `depth-first` は補助タスクの検証ブランチで完了した `main-only / GT/raw`。学習の設定、各エポックで有効だった損失、データ、選定基準と選定重みのハッシュを照合して使う。**比較は2種類・各3 seedで、新規学習は `joint-from-start` の3回（計300エポック）。**
+
+両条件で、EfficientNet-B0、従来型深度デコーダー、4点出力、bbox・高さなし、センサ深度（GT）・raw点順、`final` の同一分割（3,727／528／1,074枚）、同じ画像順、損失係数、AdamW・OneCycleLR、100エポック、seed 42／43／44、バッチ32、FP32（TF32無効）を使う。変更点は信号・幾何に関わる損失を有効にする時期。全タスクを初回から有効にすると、この3損失の更新機会は5エポック分増えるため、結論は学習順序の設定全体に対して述べる。
+
+**評価**　両条件とも6～100エポックを選定対象にし、移入元GT/rawの100エポック目の3 seed平均を基準にした共通の検証スコアを使う。テスト1,074枚で、2中点由来の角度MAE、短い中心線を除いた角度MAE、2～5 mの深度RMSE、入口距離MAE・P90、信号のmacro F1とクラス別適合率・再現率・F1を比較する。3 seedの平均に加えて、同じseed同士の差とその標準偏差を記録する。全エポックの検証曲線で、立ち上がりと最終性能を確認する。
+
+**実行（Windows PowerShell）**
+
+```powershell
+.\START_PIPELINE_SCHEDULE.cmd --verify
+.\START_PIPELINE_SCHEDULE.cmd
+```
+
+`--verify` は読み取りのみ。引数なしで対照を照合し、新規条件を3 seed学習して評価する。中断後は同じコマンドで保存済みエポックから再開する。比較結果は元のチェックアウトの `.local/pipeline_schedule_v1/gt_raw/` に保存する。`comparison.csv`／`comparison.json` はテスト結果、`validation_curve.csv` は検証曲線、`joint-from-start/` はログ・重み・選定記録。
+
+**実験状況**　実装と既存対照の照合が完了。本学習の結果は実行後に上記へ保存される。
+
+## Training schedule comparison
+
+This comparison measures how giving depth a five-epoch head start affects the final signal, crosswalk-angle, and near-range depth results.
+
+| Profile | Epochs 1–5 | Epochs 6–100 |
+|---|---|---|
+| `depth-first` | Depth only | Depth, traffic signal, four keypoints, and crosswalk presence |
+| `joint-from-start` | Depth, traffic signal, four keypoints, and crosswalk presence | Same losses |
+
+Reuse the completed auxiliary-task ablation `main-only / GT/raw` as the control after checking the logged configuration, loss activity, data, selection reference, and selected checkpoint hashes. The comparison includes two profiles × three seeds. Only the three joint-from-start runs are new.
+
+Both use EfficientNet-B0, the standard depth decoder, four keypoints, no bbox or height heads, sensor depth and raw keypoint order, the same `final` split and image order, loss weights, AdamW and OneCycleLR, 100 epochs per seed, seeds 42–44, batch size 32, and FP32 with TF32 disabled. Enabling the other tasks at the beginning also gives them five additional training epochs. The comparison measures the effect of the schedule as a whole.
+
+Both profiles use the established validation score and select weights from epochs 6–100. The same 1,074-image test split measures midpoint-derived angle MAE, angle MAE excluding short centerlines, 2–5 m depth RMSE, entrance distance MAE and P90, and signal macro F1 and per-class precision, recall and F1. Test tables include paired seed differences and their standard deviation. The validation curves cover all 100 epochs.
+
+```powershell
+.\START_PIPELINE_SCHEDULE.cmd --verify
+.\START_PIPELINE_SCHEDULE.cmd
+```
+
+Verification is read-only. With no arguments, the launcher runs the full comparison and resumes from saved epochs when available. Outputs are under `.local/pipeline_schedule_v1/gt_raw/` in the primary checkout. The implementation and control verification are complete. Training results are saved there once the run is complete.
+
+
+## 近距離深度の損失重み検証 / Near-range depth loss weighting
 
 [日本語](#近距離実験の学習手順) | [English](#near-range-training-instructions)
 

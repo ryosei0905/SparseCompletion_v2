@@ -109,7 +109,7 @@ def select(history, reference):
 
 
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
-               model_options=None, near_depth_range=None):
+               model_options=None, near_depth_range=None, detection_start_epoch=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -126,6 +126,10 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
         cfg["model_options"] = model_options
     if near_depth_range is not None:
         cfg["near_depth_range"] = near_depth_range
+    if detection_start_epoch is not None:
+        if not 0 <= detection_start_epoch < EPOCHS:
+            raise ValueError("Detection must start within the training schedule")
+        cfg["detection_start_epoch"] = detection_start_epoch
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -225,8 +229,8 @@ def checked_test_results(folder, condition, lock):
     return rows
 
 
-def saved_baseline(dataset):
-    root = RESULTS
+def saved_baseline(dataset, *, root=None):
+    root = RESULTS if root is None else root
     protocol = read_json(root / "protocol.json")
     expected = dict(dataset=dataset, seeds=list(SEEDS), epochs=EPOCHS,
                     precision="FP32", batch_size=32, depth_source="gt", kpt_order="raw")

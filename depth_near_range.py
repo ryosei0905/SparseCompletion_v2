@@ -18,8 +18,8 @@ NEAR_RANGE = (2.0, 5.0, 2.0)
 OUTPUT = baseline.ROOT / ".local/depth_near_range_v1"
 
 
-def matched_control(condition, rows, dataset, reference_hash, teacher_hash):
-    folder = AUX_OUTPUT / "main-only" / condition.replace("/", "_")
+def matched_control(condition, rows, dataset, reference_hash, teacher_hash, *, archive=AUX_OUTPUT):
+    folder = archive / "main-only" / condition.replace("/", "_")
     source, order = condition.split("/")
     protocol = baseline.read_json(folder / "protocol.json")
     expected = dict(
@@ -55,12 +55,13 @@ def control_with_entrance(output, folder, rows, lock, csv_path, coco):
     return [{**row, **diagnostics[str(row["seed"])]} for row in rows]
 
 
-def write_comparison(output, condition, control_rows, weighted_rows, reference_hash):
+def write_comparison(output, condition, control_rows, experiment_rows, reference_hash,
+                     *, control_profile="uniform", experiment_profile="near-2x"):
     entrance_keys = tuple(key for key in control_rows[0] if key.startswith("entrance_"))
     metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", *entrance_keys)
     control_by_seed = {str(row["seed"]): row for row in control_rows}
     records, summary = [], {}
-    for profile, rows in (("uniform", control_rows), ("near-2x", weighted_rows)):
+    for profile, rows in ((control_profile, control_rows), (experiment_profile, experiment_rows)):
         for row in rows:
             seed = str(row["seed"])
             record = {"profile": profile, "condition": condition, "seed": seed,
@@ -88,7 +89,7 @@ def write_comparison(output, condition, control_rows, weighted_rows, reference_h
     baseline.write_json(output / "comparison.json", {
         "dataset_id": baseline.DATASET_ID, "test_images": baseline.SPLIT_SIZES["test"],
         "condition": condition, "reference_lock_sha256": reference_hash,
-        "seeds": list(baseline.SEEDS), "delta": "profile_minus_uniform", "profiles": summary,
+        "seeds": list(baseline.SEEDS), "delta": f"profile_minus_{control_profile}", "profiles": summary,
     })
     print(f"Comparison saved: {outfile}", flush=True)
 
