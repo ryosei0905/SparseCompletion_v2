@@ -16,7 +16,7 @@ from dataset import CrossingDataset, IMG_SIZE
 from depth_lightweight import MODELS
 from evaluate_v3 import evaluate_model
 from export_onnx import ExportWrapper
-from final_baseline import digest, write_json
+from final_baseline import CONDITIONS, digest, write_json
 from model import MultiTaskNet
 
 
@@ -25,11 +25,11 @@ THREADS = 4
 FP32_TOLERANCE = {"depth": .005, "objectness": .002, "keypoints": .0002, "light": .002}
 
 
-def export_onnx(weights, model, samples, directory):
+def export_onnx(weights, samples, directory):
     import onnx
     import onnxruntime as ort
 
-    network = MultiTaskNet(pretrained=False, **MODELS[model]).eval()
+    network = MultiTaskNet(pretrained=False, **MODELS["lightweight"]).eval()
     network.load_state_dict(torch.load(weights, weights_only=True, map_location="cpu"), strict=True)
     wrapper = ExportWrapper(network, OUTPUTS).eval()
     path = directory / "multitask.onnx"
@@ -137,18 +137,20 @@ def verify_signatures(model, samples, expected, precision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=MODELS, required=True)
+    parser.add_argument("--condition", choices=CONDITIONS, required=True)
     for name in ("weights", "manifest", "coco", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     args = parser.parse_args()
     torch.set_num_threads(THREADS)
     validation = CrossingDataset(args.manifest, "val", args.coco)
     samples = torch.stack([validation[i]["image"] for i in np.linspace(0, len(validation)-1, 20, dtype=int)])
-    test = CrossingDataset(args.manifest, "test", args.coco)
+    order = args.condition.split("/")[1]
+    test = CrossingDataset(args.manifest, "test", args.coco, kpt_order=order,
+                           return_raw_order=order == "canonical")
     args.output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="tflite-", dir=args.output) as temp:
         directory = Path(temp).resolve()
-        onnx_path, refs = export_onnx(args.weights, args.model, samples, directory)
+        onnx_path, refs = export_onnx(args.weights, samples, directory)
         binaries = convert(onnx_path, samples, directory)
         formats = {}
         for precision, binary in binaries.items():
@@ -167,7 +169,8 @@ def main():
             temporary.write_bytes(binary)
             temporary.replace(args.output / temporary.name)
         write_json(args.output / "tflite_report.json", {
-            "model": args.model, "checkpoint_sha256": digest(args.weights), "test_images": len(test),
+            "model": "lightweight", "condition": args.condition,
+            "checkpoint_sha256": digest(args.weights), "test_images": len(test),
             "input": "NHWC float32 RGB [0,1]", "outputs": list(OUTPUTS),
             "pc_cpu_threads": THREADS, "formats": formats,
         })

@@ -4,42 +4,42 @@
 
 ## 軽量化の学習手順
 
-**目的**　EfficientNet-B0を共有するGT/rawの単一マルチタスクモデルで、深度デコーダーの軽量化が精度とモデル規模に及ぼす効果を調べる。基準は補助タスク検証の等重み `main-only / GT/raw`。深度損失は両モデル共通の等重みSoftDeltaとし、4点座標・信号・横断歩道の有無も同じ損失で学ぶ。
+**目的**　EfficientNet-B0を共有する単一マルチタスクモデルで、深度デコーダーの軽量化が精度とモデル規模に及ぼす効果を調べる。対照には補助タスク検証の等重み `main-only` のうち、教師・点順・seedが同じ保存済み結果を使う。両モデルは等重みSoftDeltaと、4点座標・信号・横断歩道の有無の同一損失で学ぶ。
 
-| モデル指定 | 深度デコーダー | 全パラメータ数 | 学習 |
+| モデル | 深度デコーダー | 全パラメータ数 | 評価の取得方法 |
 |---|---|---:|---|
-| `standard` | 特徴を連結し、通常の3×3畳み込みで処理 | 5,704,228 | 保存済みの3 seedを使用 |
-| `lightweight` | 1×1で射影した特徴を加算し、depthwise separable convolutionで処理 | 3,941,668 | 3 seedを新規学習 |
+| 従来型 | 特徴を連結し、通常の3×3畳み込みを2回適用 | 5,704,228 | 保存済みの3 seedを使用 |
+| 軽量型 | 1×1で射影した特徴を加算し、depthwise 3×3＋pointwise 1×1畳み込みで処理 | 3,941,668 | 各条件で3 seedを新規学習・評価 |
 
-軽量型は旧V28/V29の構成に合わせ、深度デコーダーの4段を置き換える。両構成とも同じ共有エンコーダー、深度出力層、4点・信号・有無のヘッドの初期値を使う。入力は縦512×横256。学習は `final`（3,727 / 528 / 1,074枚）、100エポック、seed 42・43・44、FP32（TF32無効）、バッチ32。画像順と検証スコアによる重み選定は対照と共通。
+軽量型は旧SparseCompletion_v1の[V29の `LightUp`](https://github.com/ryosei0905/SparseCompletion_v1/blob/2026-11-30-single-encoder-v29-paired-mobile-refinement/v27_mobile.py)を参考に、v2 `main-only` の深度デコーダー `up1`～`up4` を置き換えた。各段の出力チャネル数（256、128、64、32）と双線形アップサンプリングは共通。追加の畳み込み層の初期化乱数を分け、共有エンコーダー、深度出力層、4点・信号・有無のヘッドの初期値を既存対照と揃える。入力は縦512×横256。学習は `final`（3,727 / 528 / 1,074枚）、100エポック、seed 42・43・44、FP32（TF32無効）、バッチ32。画像順と検証スコアによる重み選定は対照と共通。
 
 ```powershell
-# 従来型を再利用し、軽量型を学習して比較する
+# GT/rawだけ学習
+.\START_DEPTH_LIGHTWEIGHT.cmd --condition gt/raw
+# 条件を複数選択
+.\START_DEPTH_LIGHTWEIGHT.cmd --condition gt/canonical pseudo/raw pseudo/canonical
+# 全4条件を学習
 .\START_DEPTH_LIGHTWEIGHT.cmd
-# モデルを明示する
-.\START_DEPTH_LIGHTWEIGHT.cmd --model lightweight
-.\START_DEPTH_LIGHTWEIGHT.cmd --model standard
-.\START_DEPTH_LIGHTWEIGHT.cmd --model standard lightweight
-# データ・対照と構成の確認だけ
-.\START_DEPTH_LIGHTWEIGHT.cmd --verify
+# データと対応する対照を確認
+.\START_DEPTH_LIGHTWEIGHT.cmd --condition gt/raw --verify
 ```
 
-引数なしと `--model all` は両モデルを扱う。軽量型を指定した場合は従来型を対照として再利用する。従来型だけを指定すると新規学習は0回。新規学習は軽量型の100エポック×3 seedで計300エポック。中断後は同じコマンドで再開し、各エポックの重みと検証ログ、選定重みを保存する。
+引数なし・`--condition all` は `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical` を順に実行する。学習・新規評価は軽量型のみ。1条件で100エポック×3 seed、全条件で計1,200エポック。中断後は同じコマンドで再開し、各エポックの重み、検証ログ、選定重みを保存する。完了済みの条件は保存結果を照合して再利用する。
 
-**結果と評価**　構造上のパラメータ数は **30.9%削減**。軽量型の本学習結果は開始待ち。学習後は2～5 m深度RMSE、推定入口距離のMAE・P90、角度MAE、信号のクラス別適合率・再現率・F1を `.local/depth_lightweight_v1/gt_raw/comparison.csv` と `comparison.json` で比較できる。選定重みのファイル容量は `model_sizes.json` に出力する。
+**結果と評価**　パラメータ数は **30.9%削減**。軽量型の本学習は開始待ち。条件別の `.local/depth_lightweight_v1/<condition>/comparison.csv` と `comparison.json` で、2～5 m深度RMSE、角度MAE、信号クラス別指標、入口MAE・P90を確認できる。従来型の入口指標は対応する保存記録がある条件で比較し、それ以外では軽量型の値だけを掲載する。選定重みのファイル容量は `model_sizes.json` に出力する。
 
 ```powershell
-# 学習後、両モデルの同一seedをTFLiteに変換して比較する
-.\START_DEPTH_LIGHTWEIGHT.cmd --export --model standard lightweight --seed 42
+# 学習後に軽量型GT/rawの選定重みをTFLiteに変換する
+.\START_DEPTH_LIGHTWEIGHT.cmd --condition gt/raw --export --seed 42
 ```
 
-変換には既存のConda環境 `sparsecompletion-v5-convert` を使用する。別の変換用Pythonは環境変数 `SPARSECOMPLETION_CONVERTER` で指定できる。FP32・FP16のTFLite、変換前との数値差、同じテストでの精度、PC CPU（4スレッド）の呼び出し時間の中央値・P90を `tflite/<model>/seed_<seed>/` に出力する。スマートフォンでの実測は、同じ変換済みモデルを端末で動かして行う。
+変換には既存のConda環境 `sparsecompletion-v5-convert` を使用する。別の変換用Pythonは環境変数 `SPARSECOMPLETION_CONVERTER` で指定できる。FP32・FP16のTFLite、変換前との数値差、同じテストでの精度、PC CPU（4スレッド）の呼び出し時間の中央値・P90を、条件フォルダの `tflite/seed_<seed>/` に出力する。
 
 ## Lightweight decoder training
 
-Use the archived uniform-loss main-only GT/raw model as the standard control. Compare it with a decoder using projected additive skips and depthwise separable convolutions. Both arms share input resolution, encoder, non-decoder initialization, losses, data split, 100 epochs, seeds 42/43/44, FP32 and batch size 32. The parameter count drops from 5,704,228 to 3,941,668. Lightweight accuracy is pending training.
+Train only the lightweight arm and reuse archived uniform-loss main-only control results for the same GT/pseudo and raw/canonical conditions. The four depth upsampling blocks follow the old SparseCompletion_v1 V29 `LightUp` design, using projected additive skips and depthwise separable convolutions. Non-decoder initialization, losses, split, 100 epochs, seeds 42/43/44, FP32 and batch size 32 are matched. Parameter count drops from 5,704,228 to 3,941,668.
 
-Run `START_DEPTH_LIGHTWEIGHT.cmd` for both model roles, or select `--model standard`, `--model lightweight` or `--model standard lightweight`. The standard control is reused, and the lightweight arm adds three training runs. Use `--verify` for preflight and repeat the same command to resume. Use `--export --seed 42` to convert the selected checkpoints to FP32 and FP16 TFLite and report test accuracy, size and PC CPU invocation latency. A phone benchmark uses the resulting TFLite artifacts on the target device.
+Run `START_DEPTH_LIGHTWEIGHT.cmd` for all four conditions or use `--condition gt/raw` (one or more values). Use `--verify` for preflight and repeat the same command to resume. Use `--condition gt/raw --export --seed 42` to export only the selected lightweight checkpoint as FP32 and FP16 TFLite.
 
 ## 先行した入口損失の検証 / Earlier entrance depth experiment
 

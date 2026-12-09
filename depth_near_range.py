@@ -57,13 +57,12 @@ def control_with_entrance(output, folder, rows, lock, csv_path, coco):
 
 def write_comparison(output, condition, control_rows, experiment_rows, reference_hash,
                      *, profile, control_profile="uniform"):
-    entrance_keys = tuple(key for key in control_rows[0] if key.startswith("entrance_"))
+    entrance_keys = tuple(dict.fromkeys(key for row in (*control_rows, *experiment_rows)
+                                        for key in row if key.startswith("entrance_")))
     metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", *entrance_keys)
     control_by_seed = {str(row["seed"]): row for row in control_rows}
     records, summary = [], {}
     for name, rows in ((control_profile, control_rows), (profile, experiment_rows)):
-        if not rows:
-            continue
         for row in rows:
             seed = str(row["seed"])
             record = {"profile": name, "condition": condition, "seed": seed,
