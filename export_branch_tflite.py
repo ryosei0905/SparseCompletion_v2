@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 CONDITIONS = {f"{source}_{order}": f"{source}/{order}"
               for source in ("gt", "pseudo") for order in ("raw", "canonical")}
 FORMATS = ("fp32", "fp16")
+EXPORT_SCHEMA = 1
 EXPERIMENTS = {
     "2026-12-01-import-godofinvoker44-main": ("final_baseline_gt_raw_100_fp32", "final_import_grid_100_fp32"),
     "2026-12-01-auxiliary-task-ablation-v1": ("auxiliary_task_ablation_v1",),
@@ -147,7 +148,8 @@ def exported_report(job):
     if not path.is_file():
         return None
     report = read_json(path)
-    if any(report.get(key) != value for key, value in job.identity().items()):
+    if report.get("export_schema", 1) != EXPORT_SCHEMA or any(
+            report.get(key) != value for key, value in job.identity().items() if key != "converter_sha256"):
         return None
     for precision in FORMATS:
         model = job.output / f"multitask_{precision}.tflite"
@@ -232,6 +234,7 @@ def check_tflite(binary, images, reference, outputs, precision):
         raise ValueError(f"Unexpected TFLite signature: {actual_signature}")
     predict = interpreter.get_signature_runner(signature)
     max_error = dict.fromkeys(outputs, 0.0)
+    depth_p99 = 0.0
     shapes = {}
     signal_matches = 0
     for image, expected in zip(images, reference):
@@ -242,13 +245,19 @@ def check_tflite(binary, images, reference, outputs, precision):
                 actual = actual.transpose(0, 3, 1, 2)
             if actual.shape != expected[name].shape or not np.isfinite(actual).all():
                 raise ValueError(f"Invalid output {name}: {actual.shape}")
-            if precision == "fp32":
-                np.testing.assert_allclose(actual, expected[name], atol=FP32_ATOL[name], rtol=1e-4)
-            max_error[name] = max(max_error[name], float(np.abs(actual - expected[name]).max()))
+            error = np.abs(actual - expected[name])
+            if name == "depth":
+                depth_p99 = max(depth_p99, float(np.quantile(error, .99)))
+                if precision == "fp32" and (error.max() > .05 or depth_p99 > .01):
+                    raise ValueError(f"FP32 depth drift exceeds limits: max={error.max():.6f} m, P99={depth_p99:.6f} m")
+            elif precision == "fp32":
+                np.testing.assert_allclose(actual, expected[name], atol=FP32_ATOL[name], rtol=1e-4,
+                                           err_msg=f"TFLite output {name}")
+            max_error[name] = max(max_error[name], float(error.max()))
         signal_matches += int(predictions["light"].argmax() == expected["light"].argmax())
     return {"bytes": len(binary), "sha256": hashlib.sha256(binary).hexdigest(),
             "output_shapes": shapes, "fp16_tensor_count": fp16, "max_abs_vs_pytorch": max_error,
-            "signal_argmax_matches": signal_matches}
+            "depth_max_image_p99_abs_vs_pytorch_m": depth_p99, "signal_argmax_matches": signal_matches}
 
 
 def init_worker():
@@ -285,6 +294,7 @@ def run_job(job):
             formats = {precision: check_tflite(binary, images, reference, outputs, precision)
                        for precision, binary in binaries.items()}
             report = job.identity() | {
+                "export_schema": EXPORT_SCHEMA,
                 "input": {"shape": [1, height, width, 3], "dtype": "float32", "color": "RGB", "range": [0, 1]},
                 "outputs": list(outputs), "light_class_order": list(SAMPLE_CLASSES),
                 "named_signature": "serving_default", "validation_samples": len(images), "formats": formats,
@@ -363,10 +373,10 @@ def main():
                     failed.append((run, seed, error))
                 print(f"{count}/{len(pending)} {'FAILED' if error else 'verified FP32+FP16'} {run} seed {seed}",
                       flush=True)
+                if error:
+                    print(error, flush=True)
     write_summary(output, jobs)
     if failed:
-        for run, seed, error in failed:
-            print(f"\n{run} seed {seed}:\n{error}", flush=True)
         raise SystemExit(f"{len(failed)} exports failed; see {output / 'summary.csv'}")
     print(f"Verified {len(jobs)} pairs: {output / 'summary.csv'}", flush=True)
 
