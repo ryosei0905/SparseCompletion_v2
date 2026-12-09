@@ -85,3 +85,8 @@ Results under the unified setup are pending. Comparisons and selected weights wi
 ### Interpretation
 
 Compare overall and length-stratified angle MAE and P90, near-range depth error, and per-class signal performance on the same test split.
+
+## TFLite変換 / TFLite export
+
+FP32・FP16の変換手順は [TFLite変換](TFLITE_EXPORT.md) を参照してください。
+See [TFLite export](TFLITE_EXPORT.md) for FP32 and FP16 conversion.
