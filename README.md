@@ -358,3 +358,8 @@ python report_v3_en.py      # 英語レポートと図 -> results_v3_en.md, fig_
 データセット（`ds_v3/` と zip ファイル）とチェックポイントはこのリポジトリには含めていません。
 
 </details>
+
+## TFLite変換 / TFLite export
+
+FP32・FP16の変換手順は [TFLite変換](TFLITE_EXPORT.md) を参照してください。
+See [TFLite export](TFLITE_EXPORT.md) for FP32 and FP16 conversion.
