@@ -109,7 +109,7 @@ def select(history, reference):
 
 
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
-               model_options=None, near_depth_range=None, entrance_depth_settings=None):
+               model_options=None, near_depth_range=None, entrance_depth_settings=None, encoder_name=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -124,6 +124,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
            "log_dir": str(folder)}
     if model_options is not None:
         cfg["model_options"] = model_options
+    if encoder_name is not None:
+        cfg["encoder_name"] = encoder_name
     if near_depth_range is not None:
         cfg["near_depth_range"] = near_depth_range
     if entrance_depth_settings is not None:
@@ -158,7 +160,7 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
 
 
 def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None,
-             model_options=None, entrance_breakdown=False):
+             model_options=None, entrance_breakdown=False, angle_length_breakdown=False):
     output_root = output_root or RESULTS
     if reference is None:
         reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
@@ -195,12 +197,13 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
             temporary.write_bytes(checkpoint.read_bytes())
             temporary.replace(selected)
         result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True,
-                               model_options=model_options, entrance_breakdown=entrance_breakdown)
+                               model_options=model_options, entrance_breakdown=entrance_breakdown,
+                               angle_length_breakdown=angle_length_breakdown)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
                  "point_angle_nonshort_mae_deg", "light_acc", "kpt_px_canon", "objectness_f1",
-                   "mean_iou", "height_mae_cm") or key.startswith("entrance_")
+                   "mean_iou", "height_mae_cm") or key.startswith(("entrance_", "angle_"))
                    or key.endswith(("_precision", "_recall", "_f1")))]
     write_json(output_root / "test_summary.json", {
         "dataset_id": DATASET_ID, "seeds": list(SEEDS), "test_images": SPLIT_SIZES["test"],
@@ -227,8 +230,7 @@ def checked_test_results(folder, condition, lock):
     return rows
 
 
-def saved_baseline(dataset):
-    root = RESULTS
+def saved_baseline(dataset, *, root=RESULTS):
     protocol = read_json(root / "protocol.json")
     expected = dict(dataset=dataset, seeds=list(SEEDS), epochs=EPOCHS,
                     precision="FP32", batch_size=32, depth_source="gt", kpt_order="raw")

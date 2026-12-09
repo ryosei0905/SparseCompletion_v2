@@ -18,8 +18,8 @@ NEAR_RANGE = (2.0, 5.0, 2.0)
 OUTPUT = baseline.ROOT / ".local/depth_near_range_v1"
 
 
-def matched_control(condition, rows, dataset, reference_hash, teacher_hash):
-    folder = AUX_OUTPUT / "main-only" / condition.replace("/", "_")
+def matched_control(condition, rows, dataset, reference_hash, teacher_hash, *, archive=AUX_OUTPUT):
+    folder = archive / "main-only" / condition.replace("/", "_")
     source, order = condition.split("/")
     protocol = baseline.read_json(folder / "protocol.json")
     expected = dict(
@@ -57,12 +57,17 @@ def control_with_entrance(output, folder, rows, lock, csv_path, coco):
 
 def write_comparison(output, condition, control_rows, experiment_rows, reference_hash,
                      *, profile, control_profile="uniform"):
-    entrance_keys = tuple(dict.fromkeys(key for row in (*control_rows, *experiment_rows)
-                                        for key in row if key.startswith("entrance_")))
-    metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", *entrance_keys)
-    control_by_seed = {str(row["seed"]): row for row in control_rows}
+    write_paired_comparison(output, condition, {control_profile: control_rows, profile: experiment_rows},
+                            reference_hash, control_profile=control_profile)
+
+
+def write_paired_comparison(output, condition, groups, reference_hash, *, control_profile):
+    detail_keys = tuple(dict.fromkeys(key for rows in groups.values() for row in rows
+                                      for key in row if key.startswith(("entrance_", "angle_"))))
+    metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", *detail_keys)
+    control_by_seed = {str(row["seed"]): row for row in groups[control_profile]}
     records, summary = [], {}
-    for name, rows in ((control_profile, control_rows), (profile, experiment_rows)):
+    for name, rows in groups.items():
         for row in rows:
             seed = str(row["seed"])
             record = {"profile": name, "condition": condition, "seed": seed,

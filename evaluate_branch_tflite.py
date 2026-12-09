@@ -54,7 +54,7 @@ def cache_array(directory, name, size, first):
                                     shape=(size, *first.shape), dtype=first.dtype)
 
 
-def prepare_cache(data_root, cachedir):
+def prepare_cache(data_root, cachedir, *, include_external=True):
     import numpy as np
     from PIL import Image
     import torch
@@ -64,8 +64,9 @@ def prepare_cache(data_root, cachedir):
     torch.set_num_threads(1)
     rows, coco, dataset = final_inputs(data_root)
     manifest = data_root / "annotations/imvisible_reviewed/records.json"
-    identity = {"final": dataset, "external_manifest_sha256": digest(manifest),
-                "dataset_source_sha256": digest(ROOT / "dataset.py")}
+    identity = {"final": dataset, "dataset_source_sha256": digest(ROOT / "dataset.py")}
+    if include_external:
+        identity["external_manifest_sha256"] = digest(manifest)
     cachedir.mkdir(parents=True, exist_ok=True)
     metadata = cachedir / "cache.json"
     if metadata.is_file() and read_json(metadata) == identity:
@@ -102,23 +103,24 @@ def prepare_cache(data_root, cachedir):
     np.save(cachedir / "canonical_keypoints.npy", canonical)
     np.save(cachedir / "raw_order.npy", raw_order)
 
-    data = read_json(manifest)
-    records = [row for row in data["records"] if row["split"] == "test"]
-    if Counter(row["light"] for row in records) != EXTERNAL_COUNTS:
-        raise ValueError("ImVisible test class counts differ from the recorded split")
-    external = cache_array(cachedir, "external_images", len(records),
-                           np.empty((*IMG_SIZE, 3), dtype=np.uint8))
-    image_dir = data_root / "shared_data" / data["dataset_id"] / "images"
-    for i, row in enumerate(records):
-        path = image_dir / row["file"]
-        if digest(path) != row["file_sha256"]:
-            raise ValueError(f"ImVisible test image differs from the reviewed record: {path}")
-        with Image.open(path) as source:
-            if source.size != IMG_SIZE[::-1]:
-                raise ValueError(f"Unexpected size for the reviewed image: {path}")
-            external[i] = np.asarray(source.convert("RGB"))
-    external.flush()
-    np.save(cachedir / "external_light.npy", [LIGHT_MAP[row["light"]] for row in records])
+    if include_external:
+        data = read_json(manifest)
+        records = [row for row in data["records"] if row["split"] == "test"]
+        if Counter(row["light"] for row in records) != EXTERNAL_COUNTS:
+            raise ValueError("ImVisible test class counts differ from the recorded split")
+        external = cache_array(cachedir, "external_images", len(records),
+                               np.empty((*IMG_SIZE, 3), dtype=np.uint8))
+        image_dir = data_root / "shared_data" / data["dataset_id"] / "images"
+        for i, row in enumerate(records):
+            path = image_dir / row["file"]
+            if digest(path) != row["file_sha256"]:
+                raise ValueError(f"ImVisible test image differs from the reviewed record: {path}")
+            with Image.open(path) as source:
+                if source.size != IMG_SIZE[::-1]:
+                    raise ValueError(f"Unexpected size for the reviewed image: {path}")
+                external[i] = np.asarray(source.convert("RGB"))
+        external.flush()
+        np.save(cachedir / "external_light.npy", [LIGHT_MAP[row["light"]] for row in records])
     write_json(metadata, identity)
     return identity
 
@@ -270,13 +272,16 @@ def cached_result(job):
     return None
 
 
+def matches_filters(row, args):
+    return ((not args.branch or row["branch"] in args.branch)
+            and row["condition"] in args.condition and int(row["seed"]) in args.seed)
+
+
 def jobs_for(args, identity, source, output):
     dataset_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     group = defaultdict(list)
     for row in read_rows(source / "summary.csv"):
-        if (args.branch and row["branch"] not in args.branch) or row["condition"] not in args.condition:
-            continue
-        if int(row["seed"]) not in args.seed:
+        if not matches_filters(row, args):
             continue
         if row["status"] != "verified":
             raise ValueError(f"Missing verified model: {row['output']}")
@@ -390,15 +395,22 @@ def main():
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--data-root", type=Path, default=ROOT.parent / "SparseCompletion_data")
+    parser.add_argument("--local", type=Path, default=ROOT / ".local")
+    parser.add_argument("--exports", type=Path, help="Directory containing the conversion summary.csv")
+    parser.add_argument("--output", type=Path, help="Directory for the full-test reports")
+    parser.add_argument("--cache", type=Path, help="Shared, fingerprinted test input cache")
     args = parser.parse_args()
-    local = ROOT / ".local"
-    output = local / "tflite_test"
-    cache = output / ".test_cache"
-    identity = prepare_cache(args.data_root, cache)
+    local = args.local.resolve()
+    output = args.output or local / "tflite_test"
+    cache = args.cache or output / ".test_cache"
+    source = args.exports or local / "tflite_v2"
+    include_external = any(row["run"].startswith("signal_imvisible_") and matches_filters(row, args)
+                           for row in read_rows(source / "summary.csv"))
+    identity = prepare_cache(args.data_root, cache, include_external=include_external)
     evaluator_directory = stage_geometry_evaluator(cache)
     identity["evaluator_sha256"] = [digest(path) for path in sorted(evaluator_directory.glob("*.py"))]
     identity["evaluation_source_sha256"] = digest(Path(__file__).resolve())
-    jobs = jobs_for(args, identity, local / "tflite_v2", output)
+    jobs = jobs_for(args, identity, source, output)
     if not jobs:
         parser.error("No exported models match the requested filters")
     done, pending = {}, []

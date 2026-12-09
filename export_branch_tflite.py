@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import importlib.util
@@ -33,6 +34,7 @@ EXPERIMENTS = {
     "2026-12-08-depth-near-range-v1": ("depth_near_range_v1",),
     "2026-12-09-depth-entrance-loss-v1": ("depth_entrance_loss_v1",),
     "2026-12-09-depth-lightweight-v1": ("depth_lightweight_v1",),
+    "2026-12-10-encoder-comparison-v1": ("encoder_comparison_v1",),
 }
 OUTPUT_KEYS = {
     "depth": "depth", "bbox": "bbox", "objectness": "objectness",
@@ -116,6 +118,8 @@ def collect_jobs(branches, local, output, conditions, seeds, profile, samples):
                     protocol_path = local / experiment / "protocol.json"
                 protocol = read_json(protocol_path)
                 options = dict(protocol.get("model_options") or {})
+                if "encoder_name" in protocol:
+                    options["encoder_name"] = protocol["encoder_name"]
                 if protocol.get("geometry_representation"):
                     options["geometry_representation"] = protocol["geometry_representation"]
                 for seed, entry in read_json(lock_path)["selected"].items():
@@ -194,7 +198,12 @@ def build_onnx(job, samples, directory):
 
     path = directory / "multitask.onnx"
     wrapped = Wrapper().eval()
-    torch.onnx.export(wrapped, samples[:1], str(path), input_names=["image"],
+    deployment = wrapped
+    if job.options.get("encoder_name") == "mobileone_s0":
+        from timm.utils import reparameterize_model
+
+        deployment = reparameterize_model(deepcopy(wrapped), inplace=True).eval()
+    torch.onnx.export(deployment, samples[:1], str(path), input_names=["image"],
                       output_names=list(outputs), opset_version=17, dynamo=False)
     onnx.checker.check_model(str(path))
     options = ort.SessionOptions()
@@ -337,6 +346,25 @@ def write_summary(output, jobs):
     temporary.replace(path)
 
 
+def export_jobs(output, jobs, workers):
+    pending = [job for job in jobs if not exported_report(job)]
+    failed = []
+    if pending:
+        with multiprocessing.get_context("spawn").Pool(workers, initializer=init_worker,
+                                                       maxtasksperchild=8) as pool:
+            for count, (run, seed, error) in enumerate(pool.imap_unordered(run_job, pending), 1):
+                if error:
+                    failed.append((run, seed, error))
+                print(f"{count}/{len(pending)} {'FAILED' if error else 'verified FP32+FP16'} {run} seed {seed}",
+                      flush=True)
+                if error:
+                    print(error, flush=True)
+    write_summary(output, jobs)
+    if failed:
+        raise SystemExit(f"{len(failed)} exports failed; see {output / 'summary.csv'}")
+    print(f"Verified {len(jobs)} pairs: {output / 'summary.csv'}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     select = parser.add_mutually_exclusive_group()
@@ -367,23 +395,8 @@ def main():
     for ref in branches:
         ref_jobs = [job for job in jobs if job.branch == ref]
         print(f"{ref}: {len(ref_jobs)} selected checkpoints, {sum(j.branch == ref for j in pending)} pending", flush=True)
-    if args.list:
-        return
-    failed = []
-    if pending:
-        with multiprocessing.get_context("spawn").Pool(args.workers, initializer=init_worker,
-                                                       maxtasksperchild=8) as pool:
-            for count, (run, seed, error) in enumerate(pool.imap_unordered(run_job, pending), 1):
-                if error:
-                    failed.append((run, seed, error))
-                print(f"{count}/{len(pending)} {'FAILED' if error else 'verified FP32+FP16'} {run} seed {seed}",
-                      flush=True)
-                if error:
-                    print(error, flush=True)
-    write_summary(output, jobs)
-    if failed:
-        raise SystemExit(f"{len(failed)} exports failed; see {output / 'summary.csv'}")
-    print(f"Verified {len(jobs)} pairs: {output / 'summary.csv'}", flush=True)
+    if not args.list:
+        export_jobs(output, jobs, args.workers)
 
 
 if __name__ == "__main__":

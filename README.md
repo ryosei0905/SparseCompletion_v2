@@ -1,3 +1,61 @@
+# スマートフォン向けエンコーダー比較 / Mobile encoder comparison
+
+[日本語](#比較の目的と条件) · [English](#experiment-and-protocol)
+
+## 比較の目的と条件
+
+単一マルチタスクモデルの共有エンコーダーを置き換え、信号識別・横断歩道の角度・単眼深度の精度と端末での実行負荷を比較する。MobileNetV2・V3は横断支援アプリのLYTNet・LYTNetV2、V4は複数のモバイル実行環境を対象とした原論文が根拠。MobileOneは旧V27の検証を自前の固定分割で再確認する。EfficientNet-Lite0は現行B0と同系統のモバイル向け設計を調べる。
+
+| `--encoder` に指定する名前 | モデル全体のパラメータ数 | 比較の役割 |
+|---|---:|---|
+| `efficientnet_b0` | 5,704,228 | 保存済みのmain-only対照 |
+| `mobilenetv3_small_100` | 2,996,424 | LYTNetV2のMobileNetV3系。候補中で最小 |
+| `mobilenetv2_100` | 3,874,472 | LYTNet初版のMobileNetV2系 |
+| `mobilenetv4_conv_small` | 3,698,184 | CPU・GPUなどの端末実行環境を意識した候補 |
+| `mobileone_s0` | 3,978,984（推論用に融合後） | 旧V27のエンコーダーを再比較。学習時は7,193,752 |
+| `tf_efficientnet_lite0` | 5,067,688 | EfficientNet系のモバイル向け比較 |
+
+固定する条件は `final`（train 3,727枚、valid 528枚、test 1,074枚）、`GT/raw`、bbox・高さなし、標準深度デコーダー、近距離の追加重みなし、画像入力512×256（縦×横）、`depth-first`、100エポック、seed 42／43／44、FP32（TF32無効）、バッチ32、既存のAdamWとOneCycleLR。エンコーダーごとのImageNet事前学習済み重みを使い、各段の特徴チャネル数に合わせて後段の入力を接続する。同じseedで自前画像の順序を揃える。
+
+**B0は補助タスク比較の保存済み結果を照合して再利用する。** 6構成のうち新規学習は5構成×3 seedで計15回、1,500エポック。6～100エポックから共通の3タスク検証スコアで重みを選ぶ。比較表には、角度MAEと正解中心線長別のMAE・P90、2～5 mの深度RMSE、入口距離MAE・P90、信号3クラスの適合率・再現率・F1を保存する。
+
+### 学習手順
+
+PowerShellをこのブランチの作業フォルダで開く。既存の `teacher-training` 環境、共有データ、B0対照を使う。起動ファイルはGitの主チェックアウトからデータと対照を見つける。
+
+```powershell
+.\START_ENCODER_COMPARISON.cmd --verify
+.\START_ENCODER_COMPARISON.cmd
+.\START_ENCODER_COMPARISON.cmd --encoder mobilenetv3_small_100 mobileone_s0
+```
+
+2行目は全候補、3行目は指定した2候補。どちらにもB0対照が入る。中断した場合は同じコマンドで再開し、照合済みで完了した条件は再学習せずに使う。学習結果は主チェックアウトの `.local/encoder_comparison_v1/gt_raw/` に保存する。`comparison.csv` と `comparison.json` にseed別結果と対照との差を出力し、各モデルのフォルダに学習ログ、検証曲線、エポックごとの重み、選定記録を保存する。
+
+### TFLite変換と評価
+
+```powershell
+.\START_ENCODER_COMPARISON.cmd --tflite-smoke
+.\START_ENCODER_COMPARISON.cmd --tflite
+.\START_ENCODER_COMPARISON.cmd --tflite --encoder mobilenetv3_small_100
+```
+
+`--tflite-smoke` では初期化済みモデルを使ってFP32・FP16への変換と検証画像での出力を確認する。`--tflite` は学習完了後の選定重みを変換し、自前テスト1,074枚の成績をPyTorchと照合する。`--export-only` を併用すると変換まで実行する。MobileOneは変換時に畳み込みを融合し、融合前のモデルと出力を比較する。フル評価には選定重みが両形式で展開されるため、全6構成で18組、計36ファイルになる。
+
+- `tflite/summary.csv` に形式別の容量と変換検証結果を記録。
+- `tflite_test/test_comparison.csv` と `test_mean_by_condition.csv` に同一テストでの精度とPyTorchとの差を記録。
+- スマホでは同じ入力・実行経路・設定で比較し、推論時間とカメラ取得から案内開始までの時間を別々に測る。現行のCrossingAssistantで手動選択したモデルはWebView経路で実行される。ネイティブ比較では同じ実行経路に各モデルを登録し、点順とクラス順を照合する。
+
+## Experiment and protocol
+
+Compare six shared encoders in the same traffic signal, crosswalk angle, and monocular depth model. Reuse the archived EfficientNet-B0 main-only control and train five alternatives under the same `final` split, sensor depth, raw point order, heads, standard depth decoder, and depth-first schedule. The comparison uses FP32 with TF32 disabled, 100 epochs, seeds 42/43/44, and 32 images per update. The only model change is the encoder and the interface required by its feature channels. These backbones use their own ImageNet pretrained weights. Select each seed's checkpoint on the same three-task validation score.
+
+Run `START_ENCODER_COMPARISON.cmd --verify` to check the archive and protocol. Run it with no arguments for all five new encoders, or use `--encoder` followed by one or more names from the table. Rerun with the same arguments to resume. `--tflite-smoke` tests conversion before training, and `--tflite` converts the selected trained weights to FP32 and FP16 and scores them on the fixed 1,074-image test. Results are stored under `.local/encoder_comparison_v1/gt_raw/` in the primary checkout. Smartphone inference time and camera-to-feedback latency require a device measurement on the same app runtime.
+
+[LYTNet](https://arxiv.org/abs/1907.09706) · [LYTNetV2](https://arxiv.org/abs/1909.09598) · [MobileNetV4](https://arxiv.org/abs/2404.10518) · [MobileOne](https://arxiv.org/abs/2206.04040) · [EfficientNet-Lite](https://blog.tensorflow.org/2020/03/higher-accuracy-on-vision-models-with-efficientnet-lite.html)
+
+---
+
+
 # 深度デコーダーの軽量化 / Lightweight depth decoder
 
 [日本語](#軽量化の学習手順) | [English](#lightweight-decoder-training)

@@ -32,6 +32,7 @@ from kpt_order import canonicalize_tensor, CANON_NAMES
 
 DEPTH_KEYS = ["RMSE", "RMSE_log", "AbsRel", "SqRel", "delta1", "delta2", "delta3"]
 LIGHT_NAMES = ["No-Light", "Green", "Red"]
+ANGLE_LENGTH_BANDS = (("lt32", 0, 32), ("32_to_lt64", 32, 64), ("ge64", 64, float("inf")))
 
 
 def midpoint_angle_errors(predicted, target, min_target_length_px=None):
@@ -59,7 +60,7 @@ def _pairwise_mean(xy):
 
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
-                   final_breakdown=False, entrance_breakdown=False):
+                   final_breakdown=False, entrance_breakdown=False, angle_length_breakdown=False):
     model.eval()
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False,
                     num_workers=num_workers, collate_fn=collate_fn)
@@ -80,6 +81,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     entrance = EntranceDepthMetrics() if entrance_breakdown else None
     angle_sum, angle_count, invalid_predictions = 0., 0, 0
     nonshort_sum, nonshort_count = 0., 0
+    bands = {label: [] for label, _, _ in ANGLE_LENGTH_BANDS} if angle_length_breakdown else {}
 
     for batch in dl:
         for k in batch:
@@ -135,6 +137,11 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
                 angle_sum += errors.sum().item()
                 angle_count += errors.numel()
                 invalid_predictions += invalid
+                if bands:
+                    lengths = (raw_gt[:, 2:].mean(1) - raw_gt[:, :2].mean(1)).norm(dim=1)
+                    valid_lengths = lengths[torch.isfinite(lengths) & (lengths > 1e-6)]
+                    for label, lower, upper in ANGLE_LENGTH_BANDS:
+                        bands[label].append(errors[(valid_lengths >= lower) & (valid_lengths < upper)].cpu())
                 if final_breakdown:
                     nonshort, _ = midpoint_angle_errors(pr, raw_gt, min_target_length_px=32)
                     nonshort_sum += nonshort.sum().item()
@@ -181,6 +188,11 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         res.update(point_angle_nonshort_mae_deg=nonshort_sum / nonshort_count if nonshort_count else None,
                    point_angle_nonshort_count=nonshort_count)
         res["2-5m_image_count"] = zn["2-5m"]
+    for label, values in bands.items():
+        errors = torch.cat(values) if values else torch.empty(0)
+        res[f"angle_{label}_count"] = errors.numel()
+        res[f"angle_{label}_mae_deg"] = errors.mean().item() if errors.numel() else None
+        res[f"angle_{label}_p90_deg"] = torch.quantile(errors, 0.9).item() if errors.numel() else None
     res["kpt_px_idx"] = kidx_sum / max(kn, 1)
     res["kpt_px_canon"] = kcan_sum / max(kn, 1)
     n_obj = kn / 4 if kn else 1
@@ -212,7 +224,7 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  model_options=None, entrance_breakdown=False):
+                  model_options=None, entrance_breakdown=False, angle_length_breakdown=False):
     if entrance_breakdown and split != "test":
         raise ValueError("Entrance diagnostics are restricted to the test split")
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -226,7 +238,7 @@ def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
     res = evaluate_model(model, ds, device, num_workers=num_workers,
                          include_test_metrics=split == "test", final_breakdown=final_breakdown,
-                         entrance_breakdown=entrance_breakdown)
+                         entrance_breakdown=entrance_breakdown, angle_length_breakdown=angle_length_breakdown)
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 
