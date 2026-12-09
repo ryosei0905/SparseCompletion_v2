@@ -10,11 +10,17 @@ import numpy as np
 
 def convert(onnx_path, images_nhwc, directory, outputs):
     import tensorflow as tf
+    import onnx
+    from onnxsim import simplify
     from onnx2tf import convert as onnx_to_tf
 
     # Providing the check images locally also keeps conversion offline.
     sample_path = directory / "calibration_image_sample_data_20x128x128x3_float32.npy"
     np.save(sample_path, images_nhwc[np.arange(20) % len(images_nhwc)])
+    simplified, valid = simplify(str(onnx_path))
+    if not valid:
+        raise ValueError(f"ONNX simplification failed: {onnx_path}")
+    onnx.save(simplified, str(onnx_path))
     previous = os.getcwd()
     previous_stack_size = threading.stack_size(64 * 1024 * 1024)
     try:
@@ -22,7 +28,7 @@ def convert(onnx_path, images_nhwc, directory, outputs):
         with ThreadPoolExecutor(max_workers=1) as pool:
             keras = pool.submit(onnx_to_tf, input_onnx_file_path=str(onnx_path),
                                 output_folder_path=str(directory), output_signaturedefs=True,
-                                disable_model_save=True, verbosity="error").result()
+                                disable_model_save=True, not_use_onnxsim=True, verbosity="error").result()
     finally:
         os.chdir(previous)
         threading.stack_size(previous_stack_size)
