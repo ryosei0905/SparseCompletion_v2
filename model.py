@@ -82,15 +82,39 @@ class UpBlock(nn.Module):
         return self.conv(x)
 
 
+class LightweightUpBlock(nn.Module):
+    """Add projected skip features and refine with depthwise separable convolution."""
+
+    def __init__(self, in_ch, skip_ch, out_ch):
+        super().__init__()
+        self.low = nn.Conv2d(in_ch, out_ch, 1, bias=False)
+        self.skip = nn.Conv2d(skip_ch, out_ch, 1, bias=False)
+        self.refine = nn.Sequential(
+            nn.Conv2d(out_ch, out_ch, 3, padding=1, groups=out_ch, bias=False),
+            nn.BatchNorm2d(out_ch),
+            nn.ReLU(),
+            nn.Conv2d(out_ch, out_ch, 1, bias=False),
+            nn.BatchNorm2d(out_ch),
+            nn.ReLU(),
+        )
+
+    def forward(self, x, skip):
+        low = F.interpolate(self.low(x), size=skip.shape[-2:], mode="bilinear", align_corners=False)
+        return self.refine(low + self.skip(skip))
+
+
 # ------------------------------------------------------------
 # main model
 # ------------------------------------------------------------
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True
+                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
+                    depth_decoder="standard",
                     ):
         super().__init__()
+        if depth_decoder not in ("standard", "lightweight"):
+            raise ValueError(f"Unknown depth decoder: {depth_decoder}")
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
         self.enc_chs = enc_chs
         self.n_keypoints = n_keypoints
@@ -101,10 +125,9 @@ class MultiTaskNet(nn.Module):
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
         d1, d2, d3, d4 = decoder_ch
         
-        self.up1 = UpBlock(c5, c4, d1)
-        self.up2 = UpBlock(d1, c3, d2)
-        self.up3 = UpBlock(d2, c2, d3)
-        self.up4 = UpBlock(d3, c1, d4)
+        stages = ((c5, c4, d1), (d1, c3, d2), (d2, c2, d3), (d3, c1, d4))
+        for stage, channels in enumerate(stages, start=1):
+            setattr(self, f"up{stage}", UpBlock(*channels))
         self.depth_head = nn.Conv2d(d4, 1, 1)
 
         self.gap = nn.AdaptiveAvgPool2d(1)
@@ -123,6 +146,11 @@ class MultiTaskNet(nn.Module):
             del self.height_head
         if not predict_bbox:
             del self.bbox_head
+        if depth_decoder == "lightweight":
+            # Draw the common initial weights exactly as in the archived control.
+            with torch.random.fork_rng(devices=[]):
+                for stage, channels in enumerate(stages, start=1):
+                    setattr(self, f"up{stage}", LightweightUpBlock(*channels))
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]

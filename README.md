@@ -1,4 +1,49 @@
-# 入口の局所深度損失 / Local entrance depth supervision
+# 深度デコーダーの軽量化 / Lightweight depth decoder
+
+[日本語](#軽量化の学習手順) | [English](#lightweight-decoder-training)
+
+## 軽量化の学習手順
+
+**目的**　EfficientNet-B0を共有するGT/rawの単一マルチタスクモデルで、深度デコーダーの軽量化が精度とモデル規模に及ぼす効果を調べる。基準は補助タスク検証の等重み `main-only / GT/raw`。深度損失は両モデル共通の等重みSoftDeltaとし、4点座標・信号・横断歩道の有無も同じ損失で学ぶ。
+
+| モデル指定 | 深度デコーダー | 全パラメータ数 | 学習 |
+|---|---|---:|---|
+| `standard` | 特徴を連結し、通常の3×3畳み込みで処理 | 5,704,228 | 保存済みの3 seedを使用 |
+| `lightweight` | 1×1で射影した特徴を加算し、depthwise separable convolutionで処理 | 3,941,668 | 3 seedを新規学習 |
+
+軽量型は旧V28/V29の構成に合わせ、深度デコーダーの4段を置き換える。両構成とも同じ共有エンコーダー、深度出力層、4点・信号・有無のヘッドの初期値を使う。入力は縦512×横256。学習は `final`（3,727 / 528 / 1,074枚）、100エポック、seed 42・43・44、FP32（TF32無効）、バッチ32。画像順と検証スコアによる重み選定は対照と共通。
+
+```powershell
+# 従来型を再利用し、軽量型を学習して比較する
+.\START_DEPTH_LIGHTWEIGHT.cmd
+# モデルを明示する
+.\START_DEPTH_LIGHTWEIGHT.cmd --model lightweight
+.\START_DEPTH_LIGHTWEIGHT.cmd --model standard
+.\START_DEPTH_LIGHTWEIGHT.cmd --model standard lightweight
+# データ・対照と構成の確認だけ
+.\START_DEPTH_LIGHTWEIGHT.cmd --verify
+```
+
+引数なしと `--model all` は両モデルを扱う。軽量型を指定した場合は従来型を対照として再利用する。従来型だけを指定すると新規学習は0回。新規学習は軽量型の100エポック×3 seedで計300エポック。中断後は同じコマンドで再開し、各エポックの重みと検証ログ、選定重みを保存する。
+
+**結果と評価**　構造上のパラメータ数は **30.9%削減**。軽量型の本学習結果は開始待ち。学習後は2～5 m深度RMSE、推定入口距離のMAE・P90、角度MAE、信号のクラス別適合率・再現率・F1を `.local/depth_lightweight_v1/gt_raw/comparison.csv` と `comparison.json` で比較できる。選定重みのファイル容量は `model_sizes.json` に出力する。
+
+```powershell
+# 学習後、両モデルの同一seedをTFLiteに変換して比較する
+.\START_DEPTH_LIGHTWEIGHT.cmd --export --model standard lightweight --seed 42
+```
+
+変換には既存のConda環境 `sparsecompletion-v5-convert` を使用する。別の変換用Pythonは環境変数 `SPARSECOMPLETION_CONVERTER` で指定できる。FP32・FP16のTFLite、変換前との数値差、同じテストでの精度、PC CPU（4スレッド）の呼び出し時間の中央値・P90を `tflite/<model>/seed_<seed>/` に出力する。スマートフォンでの実測は、同じ変換済みモデルを端末で動かして行う。
+
+## Lightweight decoder training
+
+Use the archived uniform-loss main-only GT/raw model as the standard control. Compare it with a decoder using projected additive skips and depthwise separable convolutions. Both arms share input resolution, encoder, non-decoder initialization, losses, data split, 100 epochs, seeds 42/43/44, FP32 and batch size 32. The parameter count drops from 5,704,228 to 3,941,668. Lightweight accuracy is pending training.
+
+Run `START_DEPTH_LIGHTWEIGHT.cmd` for both model roles, or select `--model standard`, `--model lightweight` or `--model standard lightweight`. The standard control is reused, and the lightweight arm adds three training runs. Use `--verify` for preflight and repeat the same command to resume. Use `--export --seed 42` to convert the selected checkpoints to FP32 and FP16 TFLite and report test accuracy, size and PC CPU invocation latency. A phone benchmark uses the resulting TFLite artifacts on the target device.
+
+## 先行した入口損失の検証 / Earlier entrance depth experiment
+
+この節の実行・再開には `2026-12-09-depth-entrance-loss-v1` を使う。Run or resume this earlier experiment from that branch.
 
 [日本語](#入口損失の学習手順) | [English](#entrance-loss-training)
 

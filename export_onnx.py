@@ -26,13 +26,14 @@ OUTPUT_NAMES = ["depth", "bbox", "objectness", "keypoints", "light", "log_height
 
 class ExportWrapper(nn.Module):
     """dict output -> tuple, supaya urutan output ONNX tetap."""
-    def __init__(self, model):
+    def __init__(self, model, output_names=OUTPUT_NAMES):
         super().__init__()
         self.model = model
+        self.output_names = output_names
 
     def forward(self, x):
         out = self.model(x, use_geometry=False)
-        return tuple(out[k if k != "keypoints" else "keypoints_reg"] for k in OUTPUT_NAMES)
+        return tuple(out[k if k != "keypoints" else "keypoints_reg"] for k in self.output_names)
 
 
 def encoder_from_ckpt(fname):

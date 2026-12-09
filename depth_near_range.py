@@ -55,12 +55,15 @@ def control_with_entrance(output, folder, rows, lock, csv_path, coco):
     return [{**row, **diagnostics[str(row["seed"])]} for row in rows]
 
 
-def write_comparison(output, condition, control_rows, experiment_rows, reference_hash, *, profile):
+def write_comparison(output, condition, control_rows, experiment_rows, reference_hash,
+                     *, profile, control_profile="uniform"):
     entrance_keys = tuple(key for key in control_rows[0] if key.startswith("entrance_"))
     metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", *entrance_keys)
     control_by_seed = {str(row["seed"]): row for row in control_rows}
     records, summary = [], {}
-    for name, rows in (("uniform", control_rows), (profile, experiment_rows)):
+    for name, rows in ((control_profile, control_rows), (profile, experiment_rows)):
+        if not rows:
+            continue
         for row in rows:
             seed = str(row["seed"])
             record = {"profile": name, "condition": condition, "seed": seed,
@@ -88,7 +91,7 @@ def write_comparison(output, condition, control_rows, experiment_rows, reference
     baseline.write_json(output / "comparison.json", {
         "dataset_id": baseline.DATASET_ID, "test_images": baseline.SPLIT_SIZES["test"],
         "condition": condition, "reference_lock_sha256": reference_hash,
-        "seeds": list(baseline.SEEDS), "delta": "profile_minus_uniform", "profiles": summary,
+        "seeds": list(baseline.SEEDS), "delta": f"profile_minus_{control_profile}", "profiles": summary,
     })
     print(f"Comparison saved: {outfile}", flush=True)
 
