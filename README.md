@@ -15,9 +15,9 @@
 | `mobileone_s0` | 3,978,984（推論用に融合後） | 旧V27のエンコーダーを再比較。学習時は7,193,752 |
 | `tf_efficientnet_lite0` | 5,067,688 | EfficientNet系のモバイル向け比較 |
 
-固定する条件は `final`（train 3,727枚、valid 528枚、test 1,074枚）、`GT/raw`、bbox・高さなし、標準深度デコーダー、近距離の追加重みなし、画像入力512×256（縦×横）、`depth-first`、100エポック、seed 42／43／44、FP32（TF32無効）、バッチ32、既存のAdamWとOneCycleLR。エンコーダーごとのImageNet事前学習済み重みを使い、各段の特徴チャネル数に合わせて後段の入力を接続する。同じseedで自前画像の順序を揃える。
+共通条件は `final`（train 3,727枚、valid 528枚、test 1,074枚）、bbox・高さなし、標準深度デコーダー、近距離の追加重みなし、画像入力512×256（縦×横）、`depth-first`、100エポック、seed 42／43／44、FP32（TF32無効）、バッチ32、既存のAdamWとOneCycleLR。深度教師（`gt`・`pseudo`）と4点の並べ方（`raw`・`canonical`）を組み合わせた4条件を選べる。擬似深度は訓練時の深度教師に使い、深度の検証・テストは全条件でセンサ深度を基準にする。エンコーダーごとのImageNet事前学習済み重みを使い、各段の特徴チャネル数に合わせて後段の入力を接続する。同じseedで自前画像の順序を揃える。
 
-**B0は補助タスク比較の保存済み結果を照合して再利用する。** 6構成のうち新規学習は5構成×3 seedで計15回、1,500エポック。6～100エポックから共通の3タスク検証スコアで重みを選ぶ。比較表には、角度MAEと正解中心線長別のMAE・P90、2～5 mの深度RMSE、入口距離MAE・P90、信号3クラスの適合率・再現率・F1を保存する。
+**B0は教師・点順・seedが一致する補助タスク比較の保存済み結果を照合して再利用する。** 全条件を実行すると、新規学習は5エンコーダー×4条件×3 seedで計60回、合計6,000エポック。6～100エポックから共通の3タスク検証スコアで重みを選ぶ。比較表には、角度MAEと正解中心線長別のMAE・P90、2～5 mの深度RMSE、入口距離MAE・P90、信号3クラスの適合率・再現率・F1を保存する。
 
 ### 学習手順
 
@@ -26,20 +26,21 @@ PowerShellをこのブランチの作業フォルダで開く。既存の `teach
 ```powershell
 .\START_ENCODER_COMPARISON.cmd --verify
 .\START_ENCODER_COMPARISON.cmd
-.\START_ENCODER_COMPARISON.cmd --encoder mobilenetv3_small_100 mobileone_s0
+.\START_ENCODER_COMPARISON.cmd --condition gt/raw
+.\START_ENCODER_COMPARISON.cmd --condition gt/canonical pseudo/raw --encoder mobilenetv3_small_100 mobileone_s0
 ```
 
-2行目は全候補、3行目は指定した2候補。どちらにもB0対照が入る。中断した場合は同じコマンドで再開し、照合済みで完了した条件は再学習せずに使う。学習結果は主チェックアウトの `.local/encoder_comparison_v1/gt_raw/` に保存する。`comparison.csv` と `comparison.json` にseed別結果と対照との差を出力し、各モデルのフォルダに学習ログ、検証曲線、エポックごとの重み、選定記録を保存する。
+引数なしで全4条件・全候補を順に実行する。`--condition` には `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical` のうち1つ以上を指定でき、`--condition all` でも全条件を選べる。3行目はGT/rawの新規15回、4行目は2条件・2候補の新規12回が上限。どちらにも対応するB0対照が入る。中断した場合は同じコマンドで再開し、完了済みの実験は照合して再利用する。学習結果は主チェックアウトの `.local/encoder_comparison_v1/<条件名>/`（例 `gt_canonical/`）に保存する。`comparison.csv` と `comparison.json` にseed別結果と対照との差を出力し、各モデルのフォルダに学習ログ、検証曲線、エポックごとの重み、選定記録を保存する。
 
 ### TFLite変換と評価
 
 ```powershell
 .\START_ENCODER_COMPARISON.cmd --tflite-smoke
 .\START_ENCODER_COMPARISON.cmd --tflite
-.\START_ENCODER_COMPARISON.cmd --tflite --encoder mobilenetv3_small_100
+.\START_ENCODER_COMPARISON.cmd --tflite --condition gt/raw pseudo/raw --encoder mobilenetv3_small_100
 ```
 
-`--tflite-smoke` では初期化済みモデルを使ってFP32・FP16への変換と検証画像での出力を確認する。`--tflite` は学習完了後の選定重みを変換し、自前テスト1,074枚の成績をPyTorchと照合する。`--export-only` を併用すると変換まで実行する。MobileOneは変換時に畳み込みを融合し、融合前のモデルと出力を比較する。フル評価には選定重みが両形式で展開されるため、全6構成で18組、計36ファイルになる。
+`--tflite-smoke` では候補ごとに初期化済みモデルを1つ使い、FP32・FP16への変換と検証画像での出力を確認する。`--tflite` は指定した条件・候補の選定重みを変換し、自前テスト1,074枚の成績をPyTorchと照合する。`--export-only` を併用すると変換まで実行する。MobileOneは変換時に畳み込みを融合し、融合前のモデルと出力を比較する。全4条件・6構成・3 seedの選定重みを両形式に変換すると計144ファイルになる。
 
 - `tflite/summary.csv` に形式別の容量と変換検証結果を記録。
 - `tflite_test/test_comparison.csv` と `test_mean_by_condition.csv` に同一テストでの精度とPyTorchとの差を記録。
@@ -47,9 +48,9 @@ PowerShellをこのブランチの作業フォルダで開く。既存の `teach
 
 ## Experiment and protocol
 
-Compare six shared encoders in the same traffic signal, crosswalk angle, and monocular depth model. Reuse the archived EfficientNet-B0 main-only control and train five alternatives under the same `final` split, sensor depth, raw point order, heads, standard depth decoder, and depth-first schedule. The comparison uses FP32 with TF32 disabled, 100 epochs, seeds 42/43/44, and 32 images per update. The only model change is the encoder and the interface required by its feature channels. These backbones use their own ImageNet pretrained weights. Select each seed's checkpoint on the same three-task validation score.
+Compare six shared encoders in the same traffic signal, crosswalk angle, and monocular depth model under four supervision conditions `gt/raw`, `gt/canonical`, `pseudo/raw`, and `pseudo/canonical`. Within each condition, reuse the archived EfficientNet-B0 main-only control for the matching seed. Hold the `final` split, heads, standard depth decoder, depth-first schedule, FP32 with TF32 disabled, 100 epochs, seeds 42/43/44, and batch size 32 fixed. Each encoder uses its own ImageNet pretrained weights and connects to the same heads through the corresponding feature channels. Select each seed's checkpoint on the same three-task validation score. Depth validation and test use sensor depth in every condition.
 
-Run `START_ENCODER_COMPARISON.cmd --verify` to check the archive and protocol. Run it with no arguments for all five new encoders, or use `--encoder` followed by one or more names from the table. Rerun with the same arguments to resume. `--tflite-smoke` tests conversion before training, and `--tflite` converts the selected trained weights to FP32 and FP16 and scores them on the fixed 1,074-image test. Results are stored under `.local/encoder_comparison_v1/gt_raw/` in the primary checkout. Smartphone inference time and camera-to-feedback latency require a device measurement on the same app runtime.
+Run `START_ENCODER_COMPARISON.cmd --verify` to check the archives and protocol. With no arguments, the launcher covers all four conditions and five new encoders for up to 60 new runs (6,000 epochs). Use `--condition` and `--encoder` with one or more values to select a subset, and rerun with the same arguments to resume. `--tflite-smoke` checks conversion once per selected architecture before training. `--tflite` converts the selected trained weights to FP32 and FP16 and scores them on the fixed 1,074-image test. Results are stored under `.local/encoder_comparison_v1/<condition>/` (for example, `gt_canonical/`) in the primary checkout. Smartphone inference time and camera-to-feedback latency require device measurements on the same app runtime.
 
 [LYTNet](https://arxiv.org/abs/1907.09706) · [LYTNetV2](https://arxiv.org/abs/1909.09598) · [MobileNetV4](https://arxiv.org/abs/2404.10518) · [MobileOne](https://arxiv.org/abs/2206.04040) · [EfficientNet-Lite](https://blog.tensorflow.org/2020/03/higher-accuracy-on-vision-models-with-efficientnet-lite.html)
 

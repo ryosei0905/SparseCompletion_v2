@@ -1,4 +1,4 @@
-"""Compare mobile encoders in the fixed GT/raw main-only model."""
+"""Compare mobile encoders across the four main-only supervision conditions."""
 
 import argparse
 from hashlib import sha256
@@ -11,10 +11,10 @@ from filelock import FileLock
 import torch
 
 import final_baseline as baseline
+from aux_ablation import teacher_manifest
 from depth_near_range import MODEL_OPTIONS, matched_control, write_paired_comparison
 
 
-CONDITION = "gt/raw"
 EXPERIMENT = "encoder_comparison_v1"
 CONTROL_ENCODER = "efficientnet_b0"
 ENCODERS = (
@@ -27,9 +27,24 @@ def choose_encoders(requested):
     return ENCODERS if requested is None else tuple(dict.fromkeys((CONTROL_ENCODER, *requested)))
 
 
+def add_condition_argument(parser):
+    parser.add_argument("--condition", nargs="+", action="extend", type=str.lower,
+                        choices=(*baseline.CONDITIONS, "all"),
+                        help="Select one or more GT/pseudo and raw/canonical conditions (default: all)")
+
+
+def choose_conditions(parser, requested):
+    if not requested or requested == ["all"]:
+        return baseline.CONDITIONS
+    if "all" in requested:
+        parser.error("Use --condition all on its own or list individual conditions")
+    return tuple(condition for condition in baseline.CONDITIONS if condition in requested)
+
+
 def add_encoder_arguments(parser):
     parser.add_argument("--workspace", type=Path, default=baseline.ROOT, help=argparse.SUPPRESS)
     parser.add_argument("--data-root", type=Path, help="Shared final data directory")
+    add_condition_argument(parser)
     parser.add_argument("--encoder", nargs="+", action="extend", choices=ENCODERS,
                         help="Select one or more encoders (default: all; B0 is always the control)")
 
@@ -42,11 +57,12 @@ def workspace_paths(args):
     return local, data.resolve()
 
 
-def check_control_configuration(folder, coco):
+def check_control_configuration(folder, coco, condition):
     """Verify the archived control used the same trainer settings and loss schedule."""
     ignored = {"csv_path", "coco_json", "ckpt_dir", "log_dir"}
     cfg = {key: value for key, value in baseline.BASE_CFG.items() if key not in ignored}
-    cfg.update(epochs=baseline.EPOCHS, depth_source="gt", kpt_order="raw", model_options=MODEL_OPTIONS)
+    source, order = condition.split("/")
+    cfg.update(epochs=baseline.EPOCHS, depth_source=source, kpt_order=order, model_options=MODEL_OPTIONS)
     name = baseline.run_name(cfg)
     input_hashes = {"csv_path": baseline.digest(folder / "final_dataset.csv"),
                     "coco_json": baseline.digest(coco)}
@@ -88,9 +104,10 @@ def control_rows_with_diagnostics(output, folder, original, lock, coco):
     return [{**row, **stored["metrics"][str(row["seed"])]} for row in original]
 
 
-def train_encoders(output, selected, rows, coco, dataset, control, reference, reference_hash):
+def train_encoders(output, condition, selected, rows, coco, dataset, control, reference, reference_hash, teacher_hash):
     from timm import __version__ as timm_version
 
+    source, order = condition.split("/")
     control_folder, original, control_lock = control
     groups = {CONTROL_ENCODER: control_rows_with_diagnostics(output, control_folder, original, control_lock, coco)}
     for encoder in ENCODERS[1:]:
@@ -101,34 +118,36 @@ def train_encoders(output, selected, rows, coco, dataset, control, reference, re
         csv_path = baseline.prepare_run(
             folder, rows, dataset,
             extra_sources=("encoder_comparison.py", "depth_near_range.py", "aux_ablation.py", "entrance_depth.py"),
-            encoder_name=encoder, timm_version=timm_version, depth_source="gt", kpt_order="raw",
+            encoder_name=encoder, timm_version=timm_version, depth_source=source, kpt_order=order,
+            teacher_coverage_sha256=teacher_hash,
             model_options=MODEL_OPTIONS, detection_start_epoch=baseline.BASE_CFG["detection_start_epoch"],
             reference_lock_sha256=reference_hash,
             control_selection_sha256=baseline.digest(control_folder / "selection_lock.json"),
             control_test_sha256=baseline.digest(control_folder / "test_results.csv"),
         )
         if completed:
-            print(f"Reusing completed {encoder} | {CONDITION}", flush=True)
+            print(f"Reusing completed {encoder} | {condition}", flush=True)
         else:
-            print(f"Training {encoder} | {CONDITION}", flush=True)
+            print(f"Training {encoder} | {condition}", flush=True)
             runs = {seed: baseline.train_seed(seed, csv_path, coco, output_root=folder,
+                                             depth_source=source, kpt_order=order,
                                              model_options=MODEL_OPTIONS, encoder_name=encoder)
                     for seed in baseline.SEEDS}
             baseline.finalize(runs, csv_path, coco, output_root=folder, reference=reference,
                               reference_hash=reference_hash, model_options=MODEL_OPTIONS,
                               entrance_breakdown=True, angle_length_breakdown=True)
         lock = baseline.read_json(folder / "selection_lock.json")
-        results = baseline.checked_test_results(folder, CONDITION, lock)
+        results = baseline.checked_test_results(folder, condition, lock)
         if lock.get("imported_reference_lock_sha256") != reference_hash or any(
                 row["encoder"] != encoder for row in results):
             raise ValueError(f"Unexpected encoder or selection reference: {folder}")
         groups[encoder] = results
-        write_paired_comparison(output, CONDITION, groups, reference_hash, control_profile=CONTROL_ENCODER)
+        write_paired_comparison(output, condition, groups, reference_hash, control_profile=CONTROL_ENCODER)
     if len(groups) == 1:
-        write_paired_comparison(output, CONDITION, groups, reference_hash, control_profile=CONTROL_ENCODER)
+        write_paired_comparison(output, condition, groups, reference_hash, control_profile=CONTROL_ENCODER)
 
 
-def run_tflite(local, data, args, selected):
+def run_tflite(local, data, args, selected, conditions):
     default = Path.home() / "anaconda3/envs/sparsecompletion-v5-convert/python.exe"
     python = Path(os.environ.get("SPARSECOMPLETION_CONVERTER", default)).resolve()
     if not python.is_file():
@@ -138,7 +157,7 @@ def run_tflite(local, data, args, selected):
                                    str(python.parent / "Scripts"), env.get("PATH", "")))
     command = [str(python), "-u", str(baseline.ROOT / "encoder_tflite.py"),
                "--local", str(local), "--data-root", str(data), "--encoder", *selected,
-               "--workers", str(args.workers)]
+               "--condition", *conditions, "--workers", str(args.workers)]
     if args.tflite_smoke:
         command.append("--smoke")
     if args.export_only:
@@ -161,16 +180,24 @@ def main():
         parser.error("--export-only requires --tflite")
     local, data = workspace_paths(args)
     selected = choose_encoders(args.encoder)
+    conditions = choose_conditions(parser, args.condition)
     if args.tflite or args.tflite_smoke:
-        run_tflite(local, data, args, selected)
+        run_tflite(local, data, args, selected, conditions)
         return
 
     rows, coco, dataset = baseline.final_inputs(data)
     _, reference, reference_hash = baseline.saved_baseline(dataset, root=local / baseline.RESULTS.name)
-    control = matched_control(CONDITION, rows, dataset, reference_hash, None,
-                              archive=local / "auxiliary_task_ablation_v1")
-    check_control_configuration(control[0], coco)
-    output = local / EXPERIMENT / "gt_raw"
+    inputs = {"gt": (rows, None)}
+    if any(condition.startswith("pseudo/") for condition in conditions):
+        inputs["pseudo"] = teacher_manifest(rows, grid=local / baseline.GRID.name)
+    controls = {}
+    for condition in conditions:
+        run_rows, teacher_hash = inputs[condition.split("/")[0]]
+        control = matched_control(condition, run_rows, dataset, reference_hash, teacher_hash,
+                                  archive=local / "auxiliary_task_ablation_v1")
+        check_control_configuration(control[0], coco, condition)
+        controls[condition] = control
+    output = local / EXPERIMENT
     if args.verify:
         from model import MultiTaskNet
 
@@ -183,9 +210,10 @@ def main():
             models[encoder] = {"training_parameters": sum(p.numel() for p in network.parameters()),
                                "feature_channels": network.encoder.feature_info.channels()}
         print(json.dumps({
-            "condition": CONDITION, "split_sizes": baseline.SPLIT_SIZES, "models": models,
-            "control_epochs": {row["seed"]: int(row["selected_epoch"]) for row in control[1]},
-            "new_runs_if_untrained": (len(selected) - 1) * len(baseline.SEEDS),
+            "conditions": conditions, "split_sizes": baseline.SPLIT_SIZES, "models": models,
+            "control_epochs": {condition: {row["seed"]: int(row["selected_epoch"]) for row in controls[condition][1]}
+                               for condition in conditions},
+            "new_runs_if_untrained": (len(selected) - 1) * len(conditions) * len(baseline.SEEDS),
             "seeds": baseline.SEEDS, "epochs_per_run": baseline.EPOCHS, "batch_size": baseline.BASE_CFG["batch_size"],
             "precision": "FP32 (TF32 disabled)", "first_joint_epoch": baseline.BASE_CFG["detection_start_epoch"] + 1,
             "cuda_available": torch.cuda.is_available(), "output": str(output),
@@ -198,7 +226,12 @@ def main():
     torch.backends.cudnn.allow_tf32 = False
     output.mkdir(parents=True, exist_ok=True)
     with FileLock(str(output / "run.lock"), timeout=0):
-        train_encoders(output, selected, rows, coco, dataset, control, reference, reference_hash)
+        for condition in conditions:
+            folder = output / condition.replace("/", "_")
+            folder.mkdir(exist_ok=True)
+            run_rows, teacher_hash = inputs[condition.split("/")[0]]
+            train_encoders(folder, condition, selected, run_rows, coco, dataset, controls[condition],
+                           reference, reference_hash, teacher_hash)
 
 
 if __name__ == "__main__":

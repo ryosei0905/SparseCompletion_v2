@@ -288,8 +288,8 @@ def prepare_teachers(rows, snapshot):
                          "calibration_sha256": digest(teacher_dir / "_calib_log.json")})
 
 
-def verify_teachers(rows, snapshot):
-    coverage = read_json(GRID / "teacher_coverage.json")
+def verify_teachers(rows, snapshot, *, grid=GRID):
+    coverage = read_json(grid / "teacher_coverage.json")
     if coverage["snapshot"] != snapshot.name:
         raise ValueError("The cached teachers use a different model revision")
     hashes = coverage["labels_sha256"]
