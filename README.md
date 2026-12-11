@@ -38,6 +38,8 @@
 .\START_INTEGRATED.cmd --condition gt/raw
 # 最初の段階だけ
 .\START_INTEGRATED.cmd --condition gt/raw --profile geometry-depth
+# 第2段階だけ（完了済みの第1段階を比較に使う）
+.\START_INTEGRATED.cmd --condition gt/raw --profile integrated-standard
 # 条件とプロファイルを複数指定
 .\START_INTEGRATED.cmd --condition gt/raw pseudo/raw --profile integrated-standard integrated-lightweight
 # 4条件・全3プロファイル
@@ -51,6 +53,8 @@
 - `comparison.csv` と `comparison.json` にB0対照との差を保存する。個別比較の保存済み結果があるGT/rawとpseudo/rawでは、4点に中点・角度損失を加えた条件と近距離2倍だけの条件も同じ表に含める。選定重みを使って中心線長・入口距離の評価を再計測する。`archived_controls.json` に照合した対照を記録する。
 - `effects/` に、標準型での角度・深度の組み合わせと各単独条件の差、ImVisible v2追加の差、軽量化の差を、同じseedに揃えて保存する。
 - ImVisible v2を使う構成では、自前の検証528枚で3 seed共通の青判定しきい値を選ぶ。B0の検証時の青適合率を下限として、青再現率が最大になる値を選び、自前テストでは固定する。条件を満たす値がなければその旨を記録する。`green_threshold_check.json` に通常のargmaxとしきい値適用後のクラス別指標、赤・無点灯から青への誤りを出力する。共通の重み選定とTFLite比較はargmaxを使う。
+
+第2段階は、第1段階の各seedと同じ初期化・学習条件から学習する。第1段階の学習済み重みは比較に使用する。GT/rawでは `gt_raw/effects/integrated-standard/comparison.csv` に第1段階との差が出る。青の適合率・再現率と赤F1を、2中点角度MAE、2～5 mの深度RMSE、推定入口距離MAE・P90と合わせて確認する。
 
 ```powershell
 # 学習済みの軽量型をFP32・FP16へ変換し、自前・外部テストで評価
@@ -66,6 +70,8 @@ This branch combines the best-supported changes from the matched `final` studies
 Use `START_INTEGRATED.cmd --verify --condition gt/raw` to verify the comparison, then `START_INTEGRATED.cmd --condition gt/raw` for all three stages. Pass one or more values to `--profile` and `--condition` to narrow the run. With no arguments, all four conditions and three profiles run sequentially (36 new runs at most). The protocol uses 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, batch size 32, and the same depth-first schedule and three-task validation score. Use the same arguments to resume. After training, `--tflite` runs FP32 and FP16 conversion and scores the held-out final and signal-only ImVisible tests. `--export-only` stops after conversion.
 
 Available single-change angle and near-depth runs are verified and reused as same-seed comparisons. The ImVisible profiles also report Green classification with a single threshold fitted across the three validation predictions to maximize recall at the matched B0 validation precision. The threshold is frozen on the final test. Checkpoint selection and the common PyTorch and TFLite comparison use argmax.
+
+Run `START_INTEGRATED.cmd --condition gt/raw --profile integrated-standard` to train only the ImVisible stage. A completed `geometry-depth` run is used for the same-seed comparison under `gt_raw/effects/integrated-standard/`.
 
 ---
 

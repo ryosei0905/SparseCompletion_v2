@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -19,6 +20,42 @@ from train_v3 import train
 
 
 class IntegratedMultitaskTests(unittest.TestCase):
+    def test_standard_stage_reuses_completed_geometry_depth_for_the_comparison(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            control, geometry, standard = (root / name for name in ("baseline", "geometry-depth", "integrated-standard"))
+            for folder in (control, geometry, standard):
+                folder.mkdir()
+                baseline.write_json(folder / "selection_lock.json", {"imported_reference_lock_sha256": "reference"})
+            baseline.write_json(geometry / "test_summary.json", {})
+            (control / "test_results.csv").touch()
+            with (
+                patch.object(study, "control_rows_with_diagnostics", return_value=[]),
+                patch.object(study, "control_precision", return_value=0.9),
+                patch.object(study, "ExternalSignalTraining") as external,
+                patch.object(study, "evaluate_external"),
+                patch.object(study, "evaluate_calibration") as calibrate,
+                patch.object(study, "write_paired_comparison") as compare,
+                patch.object(baseline, "prepare_run", side_effect=lambda folder, *_args, **_kw: folder / "final_dataset.csv"),
+                patch.object(baseline, "checked_test_results", side_effect=lambda folder, *_: [folder.name]),
+                patch.object(baseline, "train_seed") as train_seed,
+                patch.object(baseline, "finalize"),
+            ):
+                study.run_condition(root, "gt/raw", ("integrated-standard",), [], "labels.json", {},
+                                    (control, [], {}), {}, "reference", None, ([], [], {}), {})
+
+            self.assertEqual([call.args[0] for call in train_seed.call_args_list], list(baseline.SEEDS))
+            for call in train_seed.call_args_list:
+                self.assertEqual(call.kwargs["output_root"], standard)
+                self.assertEqual(call.kwargs["model_options"], study.options_for("geometry-depth"))
+                self.assertIs(call.kwargs["external_signal"], external.return_value)
+            self.assertEqual(calibrate.call_args.args[0], standard)
+            comparison = compare.call_args
+            self.assertEqual(comparison.args[0], root / "effects" / "integrated-standard")
+            self.assertEqual(comparison.kwargs["control_profile"], "geometry-depth")
+            self.assertEqual(comparison.args[2], {"geometry-depth": ["geometry-depth"],
+                                                  "integrated-standard": ["integrated-standard"]})
+
     def test_green_threshold_retains_recall_at_the_control_precision(self):
         logits = torch.tensor([[0.0, 4.0, 0.0], [1.0, 1.1, 0.0], [0.0, 3.0, 1.0],
                                [0.0, 1.1, 1.0]])
