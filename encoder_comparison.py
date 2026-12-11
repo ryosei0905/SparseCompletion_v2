@@ -57,12 +57,13 @@ def workspace_paths(args):
     return local, data.resolve()
 
 
-def check_control_configuration(folder, coco, condition):
+def check_control_configuration(folder, coco, condition, **training_settings):
     """Verify the archived control used the same trainer settings and loss schedule."""
     ignored = {"csv_path", "coco_json", "ckpt_dir", "log_dir"}
     cfg = {key: value for key, value in baseline.BASE_CFG.items() if key not in ignored}
     source, order = condition.split("/")
     cfg.update(epochs=baseline.EPOCHS, depth_source=source, kpt_order=order, model_options=MODEL_OPTIONS)
+    cfg.update(training_settings)
     name = baseline.run_name(cfg)
     input_hashes = {"csv_path": baseline.digest(folder / "final_dataset.csv"),
                     "coco_json": baseline.digest(coco)}

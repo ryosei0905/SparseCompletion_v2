@@ -13,11 +13,31 @@ import final_baseline as baseline
 import integrated_multitask as study
 from dataset import IMG_SIZE, LIGHT_MAP
 from model import MultiTaskNet
+from signal_calibration import PRECISION, RECALL, score_signals, select_threshold
 from signal_imvisible import EXTERNAL_PER_CLASS, ExternalSignalTraining, SignalBatchSampler, SignalImages
 from train_v3 import train
 
 
 class IntegratedMultitaskTests(unittest.TestCase):
+    def test_green_threshold_retains_recall_at_the_control_precision(self):
+        logits = torch.tensor([[0.0, 4.0, 0.0], [1.0, 1.1, 0.0], [0.0, 3.0, 1.0],
+                               [0.0, 1.1, 1.0]])
+        truth = torch.tensor([1, 0, 1, 2])
+        self.assertEqual(score_signals(logits, truth)[PRECISION], 0.5)
+        threshold = select_threshold([(logits, truth)], target_precision=0.9)
+        highest_false_green = logits.softmax(dim=1)[[1, 3], 1].max()
+        self.assertEqual(threshold, torch.nextafter(highest_false_green, torch.tensor(float("inf"))).item())
+        result = score_signals(logits, truth, threshold)
+        self.assertEqual(result[PRECISION], 1)
+        self.assertEqual(result[RECALL], 1)
+        self.assertEqual(result["red_as_green"], 0)
+        self.assertEqual(result["no_light_as_green"], 0)
+
+    def test_green_threshold_reports_an_unattainable_target(self):
+        logits = torch.tensor([[0.0, 5.0, 0.0], [0.0, 3.0, 1.0]])
+        truth = torch.tensor([2, 1])
+        self.assertIsNone(select_threshold([(logits, truth)], target_precision=0.9))
+
     def test_every_profile_keeps_the_main_output_contract(self):
         self.assertEqual(study.choose_profiles(argparse.ArgumentParser(), None), tuple(study.PROFILES))
         self.assertEqual(study.choose_profiles(argparse.ArgumentParser(), ["integrated-lightweight"]),

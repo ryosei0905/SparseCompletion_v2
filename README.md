@@ -15,7 +15,7 @@
 | 目視済みImVisible v2で信号損失を追加 | 自前テストで信号macro F1が0.906から0.911、青再現率が78.57%から83.33%。青適合率は92.68%から89.74%に低下したため、各クラスの適合率・再現率・F1を並べる。 |
 | B0と軽量深度デコーダー | 個別比較でパラメータ数が5,704,228から3,941,668（30.9%減）。GT/rawの入口距離MAEは1.391 mから1.270 m、角度MAEは13.534°から13.981°。標準デコーダーとの精度差を統合後も測る。 |
 
-エンコーダー比較ではB0がGT/raw・pseudo/rawの両方で角度MAE最小。MobileOne-S0は軽量な対抗候補。入力は縦512×横256。深度先行スケジュール（6エポック目から全タスク）と、自前画像の順序を対照と揃える。GT/rawを主比較とする。画像拡張、入口の追加損失、学習順の変更は個別結果に基づき、初回は保留する。信号の判定閾値は別実験とし、共通の評価はargmaxを使う。
+エンコーダー比較ではB0がGT/raw・pseudo/rawの両方で角度MAE最小。MobileOne-S0は軽量な対抗候補。入力は縦512×横256。GT/rawを主比較とする。bboxのみでは角度改善が約0.03°で青F1が下がり、高さのみでは角度MAEが14.88°に悪化したため、`main-only` の出力構成を使う。明るさ・コントラストと左右反転は、GT/rawで角度と信号を同時に改善しなかったため初回は保留する。入口の局所損失は近距離2倍の条件と別に検証済み。学習順の比較では、初回から全タスクを学習すると近距離RMSEは改善したが角度・信号は後退したため、深度先行スケジュール（6エポック目から全タスク）と自前画像の順序を対照と揃える。
 
 採用元は角度の `2026-12-07-angle-four-point-v1`、深度の `2026-12-08-depth-near-range-v1`、信号の `2026-12-05-signal-imvisible-v2`、軽量デコーダーの `2026-12-09-depth-lightweight-v1`。各ブランチの結果と、今回の段階別の結果を同じGT/raw対照から比較できる。
 
@@ -46,7 +46,11 @@
 
 引数なしで全4条件と全3プロファイルを順に実行する。条件は `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical`。各構成は100エポック、seed 42・43・44、FP32（TF32無効）、AdamWとOneCycleLR。1条件・1プロファイルで3回、GT/rawの全段階で9回、全指定で最大36回（3,600エポック）。B0の保存済み対照は対応する教師、点順、seed、データ、重み選定基準を照合して使う。中断後は同じ起動条件で再開する。
 
-結果は主チェックアウトの `.local/integrated_multitask_v1/<条件名>/` に出力する。各プロファイルに全エポックの重み、選定重み、検証履歴、最終評価を保存する。6～100エポックから角度MAE、2～5 m深度RMSE、信号macro F1の共通の検証スコアで重みを選ぶ。`comparison.csv` と `comparison.json` にB0対照との差、`effects/` に段階間の差を記録する。各構成を自前1,074枚と目視済みImVisible 1,044枚（信号のみ）で評価する。
+結果は主チェックアウトの `.local/integrated_multitask_v1/<条件名>/` に出力する。各プロファイルに全エポックの重み、選定重み、検証履歴、最終評価を保存する。6～100エポックから角度MAE、2～5 m深度RMSE、信号macro F1の共通の検証スコアで重みを選ぶ。各構成を自前1,074枚と目視済みImVisible 1,044枚（信号のみ）で評価する。
+
+- `comparison.csv` と `comparison.json` にB0対照との差を保存する。個別比較の保存済み結果があるGT/rawとpseudo/rawでは、4点に中点・角度損失を加えた条件と近距離2倍だけの条件も同じ表に含める。選定重みを使って中心線長・入口距離の評価を再計測する。`archived_controls.json` に照合した対照を記録する。
+- `effects/` に、標準型での角度・深度の組み合わせと各単独条件の差、ImVisible v2追加の差、軽量化の差を、同じseedに揃えて保存する。
+- ImVisible v2を使う構成では、自前の検証528枚で3 seed共通の青判定しきい値を選ぶ。B0の検証時の青適合率を下限として、青再現率が最大になる値を選び、自前テストでは固定する。条件を満たす値がなければその旨を記録する。`green_threshold_check.json` に通常のargmaxとしきい値適用後のクラス別指標、赤・無点灯から青への誤りを出力する。共通の重み選定とTFLite比較はargmaxを使う。
 
 ```powershell
 # 学習済みの軽量型をFP32・FP16へ変換し、自前・外部テストで評価
@@ -60,6 +64,8 @@
 This branch combines the best-supported changes from the matched `final` studies. One EfficientNet-B0 multitask network estimates signal state, crossing orientation from four landmarks, and monocular depth. The baseline is the archived main-only model. The three profiles add midpoint (1.0) and doubled-angle (0.1) losses to four-point regression and double the SoftDelta weight for 2–5 m. The second profile adds ImVisible v2 signal-only batches (4 Red, 4 Green and 8 No-Light at weight 0.5), and the third replaces the standard depth decoder with the 3,941,668-parameter lightweight configuration. Crossing presence remains part of the model. RGB input is 512 × 256 (H × W).
 
 Use `START_INTEGRATED.cmd --verify --condition gt/raw` to verify the comparison, then `START_INTEGRATED.cmd --condition gt/raw` for all three stages. Pass one or more values to `--profile` and `--condition` to narrow the run. With no arguments, all four conditions and three profiles run sequentially (36 new runs at most). The protocol uses 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, batch size 32, and the same depth-first schedule and three-task validation score. Use the same arguments to resume. After training, `--tflite` runs FP32 and FP16 conversion and scores the held-out final and signal-only ImVisible tests. `--export-only` stops after conversion.
+
+Available single-change angle and near-depth runs are verified and reused as same-seed comparisons. The ImVisible profiles also report Green classification with a single threshold fitted across the three validation predictions to maximize recall at the matched B0 validation precision. The threshold is frozen on the final test. Checkpoint selection and the common PyTorch and TFLite comparison use argmax.
 
 ---
 
