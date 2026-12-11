@@ -80,11 +80,14 @@ def check_control_configuration(folder, coco, condition, **training_settings):
             raise ValueError(f"The saved B0 training configuration does not match: {seed_folder}")
 
 
-def control_rows_with_diagnostics(output, folder, original, lock, coco):
+def control_rows_with_diagnostics(output, folder, original, lock, coco, *,
+                                  csv_path=None, model_options=MODEL_OPTIONS):
     """Add entrance and length-band diagnostics to the archived B0 metrics."""
     cache = output / "control_diagnostics.json"
+    csv_path = csv_path or folder / "final_dataset.csv"
     identity = {"selection_sha256": baseline.digest(folder / "selection_lock.json"),
                 "test_sha256": baseline.digest(folder / "test_results.csv"),
+                "csv_sha256": baseline.digest(csv_path), "model_options": model_options,
                 "coco_sha256": baseline.digest(coco),
                 "evaluator_sha256": baseline.digest(baseline.ROOT / "evaluate_v3.py"),
                 "entrance_sha256": baseline.digest(baseline.ROOT / "entrance_depth.py")}
@@ -95,8 +98,8 @@ def control_rows_with_diagnostics(output, folder, original, lock, coco):
             seed = str(row["seed"])
             path = folder / lock["selected"][seed]["evaluation_weights"]
             result = baseline.evaluate_ckpt(
-                str(path), str(folder / "final_dataset.csv"), str(coco), split="test",
-                model_options=MODEL_OPTIONS, final_breakdown=True, entrance_breakdown=True,
+                str(path), str(csv_path), str(coco), split="test",
+                model_options=model_options, final_breakdown=True, entrance_breakdown=True,
                 angle_length_breakdown=True,
             )
             diagnostics[seed] = {k: v for k, v in result.items() if k.startswith(("entrance_", "angle_"))}

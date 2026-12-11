@@ -12,6 +12,7 @@ import torch
 
 import final_baseline as baseline
 import integrated_multitask as study
+import integrated_multitask_v2 as study_v2
 from dataset import IMG_SIZE, LIGHT_MAP
 from model import MultiTaskNet
 from signal_calibration import PRECISION, RECALL, score_signals, select_threshold
@@ -103,7 +104,35 @@ class IntegratedMultitaskTests(unittest.TestCase):
         self.assertNotEqual(list(sampler), batches)
 
     def test_one_joint_update_on_canonical_points_and_external_signal(self):
-        profile = "integrated-lightweight"
+        reports = self.run_training_smoke(
+            model_options=study.options_for("integrated-lightweight"),
+            near_depth_range=study.NEAR_RANGE, geometry_weights=study.GEOMETRY_WEIGHTS,
+        )
+        self.assertEqual(len(reports), 1)
+        validation, losses = reports[0]
+        for key in ("depth", "geometry_midpoint", "geometry_angle", "external_light"):
+            self.assertGreater(losses[key], 0.0)
+            self.assertTrue(np.isfinite(losses[key]))
+        self.assertIsNotNone(validation["point_angle_mae_deg"])
+
+    def test_v2_trains_bbox_and_angle_before_adding_external_signal(self):
+        reports = self.run_training_smoke(
+            epochs=6, detection_start_epoch=study_v2.OWN_START, external_signal_start_epoch=study_v2.EXTERNAL_START,
+            model_options=study_v2.MODEL_OPTIONS, near_depth_range=study_v2.NEAR_RANGE,
+            geometry_weights=study_v2.GEOMETRY,
+        )
+        self.assertEqual(len(reports), 6)
+        for validation, losses in reports:
+            for key in ("depth", "bbox", "kpt", "geometry_angle", "light"):
+                self.assertGreater(losses[key], 0.0)
+                self.assertTrue(np.isfinite(losses[key]))
+            self.assertEqual(losses["height"], 0.0)
+            self.assertNotIn("geometry_midpoint", losses)
+            self.assertIsNotNone(validation["point_angle_mae_deg"])
+        self.assertEqual([losses["external_light"] for _, losses in reports[:5]], [0.0] * 5)
+        self.assertGreater(reports[-1][1]["external_light"], 0.0)
+
+    def run_training_smoke(self, **overrides):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             height, width = IMG_SIZE
@@ -131,8 +160,7 @@ class IntegratedMultitaskTests(unittest.TestCase):
                       "epochs": 1, "batch_size": 2, "device": "cpu", "pretrained": False, "num_workers": 0,
                       "max_steps": 1, "detection_start_epoch": 0, "log_dir": str(root),
                       "ckpt_dir": str(root / "ckpt"), "depth_source": "gt", "kpt_order": "canonical",
-                      "model_options": study.options_for(profile), "near_depth_range": study.NEAR_RANGE,
-                      "geometry_weights": study.GEOMETRY_WEIGHTS}
+                      **overrides}
             reports = []
 
             def record(epoch, model, optimizer, scheduler, validation, losses, seconds):
@@ -140,14 +168,12 @@ class IntegratedMultitaskTests(unittest.TestCase):
                 self.assertIsNotNone(model.light_head.weight.grad)
                 self.assertIsNotNone(model.kpt_head.weight.grad)
                 self.assertIsNotNone(model.depth_head.weight.grad)
+                self.assertFalse(hasattr(model, "height_head"))
+                if overrides["model_options"]["predict_bbox"]:
+                    self.assertIsNotNone(model.bbox_head.weight.grad)
 
             train(config, epoch_hook=record, external_signal=external)
-            self.assertEqual(len(reports), 1)
-            validation, losses = reports[0]
-            for key in ("depth", "geometry_midpoint", "geometry_angle", "external_light"):
-                self.assertGreater(losses[key], 0.0)
-                self.assertTrue(np.isfinite(losses[key]))
-            self.assertIsNotNone(validation["point_angle_mae_deg"])
+            return reports
 
 
 if __name__ == "__main__":

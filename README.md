@@ -1,4 +1,69 @@
-# 統合マルチタスクモデル / Integrated multitask model
+# 統合マルチタスクモデル V2 / Integrated multitask model V2
+
+[日本語](#v2の設計と採用根拠) · [English](#v2-design-and-training)
+
+## V2の設計と採用根拠
+
+`2026-12-12-integrated-multitask-v2` は、移入元の標準モデルを起点に、`final` の個別実験で得た8項目の選定結果を一つのモデルに組み合わせる。入力はRGB縦512×横256。EfficientNet-B0と標準深度デコーダーを使い、信号3クラス、横断歩道の有無・bbox・4点、画素ごとの単眼深度を推定する。角度は4点から求めた手前・奥の中点を結ぶ直線の傾きとする。モデルは5,708,340パラメータ。
+
+| 比較項目 | 採用する設定 | `final` のGT/raw個別実験での根拠 |
+|---|---|---|
+| 補助タスク | bboxあり・カメラ高さなし | 同じ3指標で集計した平均相対改善率はbboxのみ9.69%、bbox＋高さ9.28%、両方なし8.93%、高さのみ6.26%。 |
+| 画像拡張 | なし | 平均相対改善率は拡張なし8.93%、画質拡張8.37%、画質拡張＋反転6.41%。 |
+| 信号 | 目視確認済みImVisible v2 | 自前テストの信号macro F1は0.9111。外部なしは0.9057、外部の赤・青のみを使用したv1は0.8999。 |
+| 角度 | 4点座標損失＋2中点由来の角度損失0.1 | bbox・高さを含む旧4点実験で2中点角度MAEが11.612°。今回のbboxのみの構成への効果はV2の評価で確認する。 |
+| 深度 | 2～5 mのSoftDelta損失を2倍 | 2～5 mの深度RMSEは0.694698 m。入口損失のみは0.719678 m、距離重みなしは0.745333 m。 |
+| エンコーダー | EfficientNet-B0 | 平均相対改善率で既存の比較候補中の最高値8.93%。 |
+| デコーダー | 標準深度デコーダー | 平均相対改善率は標準8.93%、軽量型7.59%。 |
+| 学習順 | 1エポック目から自前データの全タスクを学習 | 平均相対改善率は同時学習9.58%、深度先行8.93%。seed間で結果がばらついたため各seedの差も記録する。 |
+
+表の平均相対改善率は、移入元GT/rawの100エポック目の検証3 seed平均を基準にして、個別実験のテスト3 seed平均から求めた。採用根拠は `auxiliary-task-ablation-v1`、`augmentation-v1`、`signal-imvisible-v2`、`angle-four-point-v2-bbox-height`、`depth-near-range-v1`、`encoder-comparison-v1`、`depth-lightweight-v1`、`pipeline-schedule-v1` の各日付付きブランチにある。統合後の結果はV2の学習後に計測する。
+
+自前画像は各更新32枚。ImVisibleは6エポック目から各更新に16枚（赤4、青4、無点灯8）を加え、重み0.5の信号分類損失を計算する。外部画像を処理するときはエンコーダーのBatchNorm移動統計を固定する。角度損失には4点由来の2中点を使い、角度の周期は180°。中点座標への追加損失、直接角度ヘッド、入口の局所深度損失は省く。
+
+### 学習と評価の手順
+
+このブランチの作業フォルダでPowerShellを開く。起動ファイルは共有データと `teacher-training` 環境を解決する。
+
+```powershell
+# データ・構成・保存済みの対照を確認
+.\START_INTEGRATED.cmd --verify
+# 主比較のGT/rawを実行
+.\START_INTEGRATED.cmd --condition gt/raw
+# 複数条件を順に実行
+.\START_INTEGRATED.cmd --condition gt/raw pseudo/raw
+# 全4条件を順に実行
+.\START_INTEGRATED.cmd
+```
+
+条件は `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical`。1条件につきseed 42・43・44で各100エポック。FP32（TF32無効）、自前バッチ32、AdamW＋OneCycleLR。引数なしは最大12回の学習。中断後は同じ引数で再開する。
+
+各エポックの重みと検証履歴を、主チェックアウトの `.local/integrated_multitask_v2/<条件名>/integrated-v2/` に保存する。移入元GT/rawの100エポック目の検証3 seed平均を参照値に使う。6～100エポックのうち、2中点角度MAE、2～5 m深度RMSE、信号macro F1の平均相対改善率が最大の重みをseedごとに選定する。検証・テストの深度正解値はセンサ深度。`final` は学習3,727枚、検証528枚、テスト1,074枚。別途、目視済みImVisibleのテスト1,044枚を信号のみ評価する。
+
+- `comparison.csv` / `comparison.json` に移入元標準型、`main-only`、`bbox-only`、同条件の保存済みモデルとの差を記録する。角度の中心線長別評価、入口の距離誤差、信号のクラス別適合率・再現率・F1、bboxの平均IoUを含む。対照は `archived_controls.json` に記録する。
+- GT/rawでは `effects/vs-integrated-v1/` にV1標準型との差を記録する。旧軽量デコーダー単独の対照も該当条件で比較表に加える。
+- `green_threshold_check.json` に、検証セットで決めた青判定しきい値のテスト成績を別途記録する。共通比較と重み選定には通常のargmaxを使う。
+
+```powershell
+# 選定済み重みをFP32・FP16 TFLiteへ変換し、自前・外部テストで評価
+.\START_INTEGRATED.cmd --tflite --condition gt/raw
+```
+
+`--export-only` を併用すると変換まで実行する。TFLiteの結果は実験ディレクトリ内の `tflite/integrated-v2/` と `tflite_test/integrated-v2/` に保存する。スマートフォンでの速度は実機で計測する。
+
+## V2 design and training
+
+V2 integrates eight settings from earlier matched experiments on `final`. One 5,708,340-parameter EfficientNet-B0 model with the standard depth decoder predicts RGB-derived monocular depth, signal state, crossing presence, a box, and four landmarks. Camera height and augmentation are disabled. The orientation is computed from the two midpoints of the four predicted landmarks. Training adds the 180°-periodic angle loss at weight 0.1 to the coordinate loss and doubles the SoftDelta contribution for the 2–5 m range. All tasks train on the 32 local images per step from epoch 1. From epoch 6, 16 reviewed ImVisible images (4 Red, 4 Green, 8 No-Light) contribute only an additional signal loss at weight 0.5.
+
+The launcher accepts any subset of `gt/raw`, `gt/canonical`, `pseudo/raw`, and `pseudo/canonical` via `--condition`. With no arguments, all four conditions run sequentially for up to 12 runs. Each uses 100 epochs, seeds 42/43/44, and FP32 with TF32 disabled. Use `--verify` to check the data and matched archives, and use the same training arguments to resume.
+
+Checkpoints are chosen from epochs 6–100 by the mean relative validation improvement over the fixed imported GT/raw epoch-100 reference, using two-midpoint angle MAE, 2–5 m depth RMSE, and signal macro F1. Output is stored under `.local/integrated_multitask_v2/` in the primary checkout. The report pairs seeds with the imported standard, main-only and bbox-only controls and includes results from the previous integrated standard and decoder-only study when available. Test evaluation includes angle by line length, entrance distance, class-level signal metrics, and mean box IoU. A validation-fitted Green threshold is reported separately from the argmax results. `--tflite` exports and evaluates both FP32 and FP16 models after training, and `--export-only` limits the command to export.
+
+---
+
+# 旧ブランチの統合マルチタスクモデル V1 / Archived integrated multitask model V1
+
+以下のV1手順は `2026-12-11-integrated-multitask-v1` 用。 The V1 commands below belong to the `2026-12-11-integrated-multitask-v1` checkout.
 
 [日本語](#統合の目的と採用根拠) · [English](#integration-design-and-training)
 

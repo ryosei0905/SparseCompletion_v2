@@ -278,7 +278,7 @@ def matches_filters(row, args):
 
 
 def has_external_test(run):
-    return run.startswith(("signal_imvisible_", "integrated_multitask_v1/"))
+    return run.startswith(("signal_imvisible_", "integrated_multitask_v1/", "integrated_multitask_v2/"))
 
 
 def jobs_for(args, identity, source, output):

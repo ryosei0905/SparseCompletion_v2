@@ -52,6 +52,8 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     entrance_settings = cfg.get("entrance_depth_settings")
     geometry_weights = cfg.get("geometry_weights", {})
     canonical = cfg["kpt_order"] == "canonical"
+    detection_start = cfg["detection_start_epoch"]
+    external_start = cfg.get("external_signal_start_epoch", detection_start)
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
@@ -120,8 +122,8 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
         if sampler_rng is not None:
             sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)
         model.train()
-        use_det = epoch >= cfg["detection_start_epoch"]
-        extra_batches = external_signal.batches(epoch) if external_signal is not None and use_det else None
+        use_det = epoch >= detection_start
+        extra_batches = external_signal.batches(epoch) if external_signal is not None and epoch >= external_start else None
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
         agg.update(dict.fromkeys(geometry_columns + external_columns, 0.0))
         if entrance_settings is not None:

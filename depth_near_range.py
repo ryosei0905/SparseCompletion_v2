@@ -64,7 +64,7 @@ def write_comparison(output, condition, control_rows, experiment_rows, reference
 def write_paired_comparison(output, condition, groups, reference_hash, *, control_profile):
     detail_keys = tuple(dict.fromkeys(key for rows in groups.values() for row in rows
                                       for key in row if key.startswith(("entrance_", "angle_"))))
-    metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", *detail_keys)
+    metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", "mean_iou", *detail_keys)
     control_by_seed = {str(row["seed"]): row for row in groups[control_profile]}
     records, summary = [], {}
     for name, rows in groups.items():

@@ -170,8 +170,8 @@ def run_condition(output, condition, selected, rows, coco, dataset, control, ref
                                     reference_hash, control_profile=control_name)
 
 
-def run_tflite(local, data, profiles, conditions, workers, export_only):
-    root = local / EXPERIMENT
+def run_tflite(local, data, profiles, conditions, workers, export_only, *, branch=BRANCH, experiment=EXPERIMENT):
+    root = local / experiment
     for profile in profiles:
         for condition in conditions:
             folder = root / condition.replace("/", "_") / profile
@@ -186,7 +186,7 @@ def run_tflite(local, data, profiles, conditions, workers, export_only):
     env = os.environ.copy()
     env["PATH"] = os.pathsep.join((str(python.parent), str(python.parent / "Library" / "bin"),
                                    str(python.parent / "Scripts"), env.get("PATH", "")))
-    selectors = ["--branch", BRANCH, "--local", str(local), "--condition", *conditions]
+    selectors = ["--branch", branch, "--local", str(local), "--condition", *conditions]
     with FileLock(str(root / "tflite.lock"), timeout=0):
         for profile in profiles:
             exports = root / "tflite" / profile
