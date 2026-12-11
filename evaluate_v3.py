@@ -58,6 +58,30 @@ def _pairwise_mean(xy):
     return d[:, iu[0], iu[1]].mean(-1)
 
 
+def signal_metrics(light_cm, include_test_metrics=True):
+    res = {}
+    tot = light_cm.sum().item()
+    res["light_acc"] = light_cm.diag().sum().item() / max(tot, 1)
+    recalls = [light_cm[i, i].item() / light_cm[i].sum().item()
+               for i in range(3) if light_cm[i].sum() > 0]
+    res["light_bal_acc"] = sum(recalls) / max(len(recalls), 1)
+    # per kelas: precision, recall (= akurasi per kelas), F1, support
+    f1s = []
+    for i, nm in enumerate(LIGHT_NAMES):
+        tp = light_cm[i, i].item(); sup = light_cm[i].sum().item(); npred = light_cm[:, i].sum().item()
+        prec = tp / npred if npred else 0.0
+        rec = tp / sup if sup else float("nan")
+        f1 = 2 * prec * rec / (prec + rec) if sup and (prec + rec) > 0 else 0.0
+        res[f"light_{nm}_precision"] = prec; res[f"light_{nm}_recall"] = rec
+        res[f"light_{nm}_f1"] = f1; res[f"light_{nm}_support"] = sup
+        if sup:
+            f1s.append(f1)
+    if include_test_metrics:
+        res["light_macro_f1"] = sum(f1s) / max(len(f1s), 1)
+    res["light_cm"] = light_cm.tolist()          # baris = GT, kolom = prediksi
+    return res
+
+
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
                    final_breakdown=False, entrance_breakdown=False, angle_length_breakdown=False):
@@ -161,25 +185,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
             res[f"{z}_{k}"] = zsum[z][k] / zn[z] if zn[z] else float("nan")
     if hasattr(model, "bbox_head"):
         res["mean_iou"] = iou_sum / max(iou_n, 1)
-    tot = light_cm.sum().item()
-    res["light_acc"] = light_cm.diag().sum().item() / max(tot, 1)
-    recalls = [light_cm[i, i].item() / light_cm[i].sum().item()
-               for i in range(3) if light_cm[i].sum() > 0]
-    res["light_bal_acc"] = sum(recalls) / max(len(recalls), 1)
-    # per kelas: precision, recall (= akurasi per kelas), F1, support
-    f1s = []
-    for i, nm in enumerate(LIGHT_NAMES):
-        tp = light_cm[i, i].item(); sup = light_cm[i].sum().item(); npred = light_cm[:, i].sum().item()
-        prec = tp / npred if npred else 0.0
-        rec = tp / sup if sup else float("nan")
-        f1 = 2 * prec * rec / (prec + rec) if sup and (prec + rec) > 0 else 0.0
-        res[f"light_{nm}_precision"] = prec; res[f"light_{nm}_recall"] = rec
-        res[f"light_{nm}_f1"] = f1; res[f"light_{nm}_support"] = sup
-        if sup:
-            f1s.append(f1)
-    if include_test_metrics:
-        res["light_macro_f1"] = sum(f1s) / max(len(f1s), 1)
-    res["light_cm"] = light_cm.tolist()          # baris = GT, kolom = prediksi
+    res.update(signal_metrics(light_cm, include_test_metrics))
     if include_test_metrics:
         res.update(point_angle_mae_deg=angle_sum / angle_count if angle_count else None,
                    point_angle_count=angle_count,

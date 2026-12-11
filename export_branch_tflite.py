@@ -35,6 +35,7 @@ EXPERIMENTS = {
     "2026-12-09-depth-entrance-loss-v1": ("depth_entrance_loss_v1",),
     "2026-12-09-depth-lightweight-v1": ("depth_lightweight_v1",),
     "2026-12-10-encoder-comparison-v1": ("encoder_comparison_v1",),
+    "2026-12-11-integrated-multitask-v1": ("integrated_multitask_v1",),
 }
 OUTPUT_KEYS = {
     "depth": "depth", "bbox": "bbox", "objectness": "objectness",

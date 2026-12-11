@@ -30,6 +30,7 @@ from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
 from entrance_depth import entrance_depth_loss
+from geometry_supervision import geometry_losses, to_raw_order
 from model import MultiTaskNet
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
@@ -43,17 +44,20 @@ def run_name(cfg):
     return f"v3_{cfg['depth_source']}_{cfg['kpt_order']}_{cfg['encoder_name']}_{cfg['depth_loss_name']}"
 
 
-def train(cfg, *, resume=None, epoch_hook=None):
+def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     assert cfg["depth_source"] in ("gt", "pseudo")
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
     entrance_settings = cfg.get("entrance_depth_settings")
+    geometry_weights = cfg.get("geometry_weights", {})
+    canonical = cfg["kpt_order"] == "canonical"
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
     train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
-                               return_raw_keypoints=entrance_settings is not None and cfg["kpt_order"] == "canonical",
+                               return_raw_keypoints=entrance_settings is not None and canonical,
+                               return_raw_order=bool(geometry_weights) and canonical,
                                **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
@@ -100,9 +104,12 @@ def train(cfg, *, resume=None, epoch_hook=None):
     log_f = open(log_dir/f'{name}.csv', "a" if start else "w", newline="",encoding='utf-8')
     log_w = csv.writer(log_f)
     entrance_column = ["depth_entrance"] if entrance_settings is not None else []
+    geometry_columns = [f"geometry_{key}" for key in geometry_weights]
+    external_columns = ["external_light"] if external_signal is not None else []
     if not start:
         log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + entrance_column + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+                        "lr", "det_active"] + entrance_column + [f"val_{k}" for k in VAL_KEYS] + ["sec"]
+                       + geometry_columns + external_columns)
 
     history = []
     metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
@@ -114,7 +121,9 @@ def train(cfg, *, resume=None, epoch_hook=None):
             sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
+        extra_batches = external_signal.batches(epoch) if external_signal is not None and use_det else None
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
+        agg.update(dict.fromkeys(geometry_columns + external_columns, 0.0))
         if entrance_settings is not None:
             agg["depth_entrance"] = 0.0
         n = 0
@@ -147,13 +156,30 @@ def train(cfg, *, resume=None, epoch_hook=None):
                         + cfg["w_light"] * l_light + cfg["w_height"] * l_h)
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
+                if geometry_weights:
+                    points = out["keypoints_reg"]
+                    if "raw_order" in batch:
+                        points = to_raw_order(points, batch["raw_order"])
+                    targets = batch.get("raw_keypoints", batch["keypoints"])
+                    for key, term in geometry_losses(points, targets, batch["obj_mask"], geometry_weights).items():
+                        loss = loss + geometry_weights[key] * term
+                        agg[f"geometry_{key}"] += term.item()
 
             opt.zero_grad(set_to_none=True)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite training loss')
             loss.backward()
+            total = loss.item()
+            if extra_batches is not None:
+                extra = external_signal.loss(model, next(extra_batches), device)
+                if not torch.isfinite(extra):
+                    raise FloatingPointError("Nonfinite external signal loss")
+                extra.backward()
+                value = extra.item()
+                agg["external_light"] += value
+                total += value
             torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0,error_if_nonfinite=True)
             opt.step(); sched.step()
-            agg["total"] += loss.item(); n += 1
+            agg["total"] += total; n += 1
             if cfg.get("max_steps") and n >= cfg["max_steps"]:
                 break
 
@@ -173,7 +199,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
                         row["iou"] if has_bbox else None, row["kpt"], row["light"],
                         row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
                        + [row[key] for key in entrance_column]
-                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)])
+                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)]
+                       + [row[key] for key in geometry_columns + external_columns])
         log_f.flush()
         if epoch_hook is not None:
             epoch_hook(epoch + 1, model, opt, sched, val, row, sec)

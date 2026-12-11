@@ -277,6 +277,10 @@ def matches_filters(row, args):
             and row["condition"] in args.condition and int(row["seed"]) in args.seed)
 
 
+def has_external_test(run):
+    return run.startswith(("signal_imvisible_", "integrated_multitask_v1/"))
+
+
 def jobs_for(args, identity, source, output):
     dataset_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     group = defaultdict(list)
@@ -319,7 +323,7 @@ def run_job(job):
         if model.entrance:
             result.update(model.entrance.summary())
         result = {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in result.items()}
-        outside = model.evaluate_external() if job.run.startswith("signal_imvisible_") else None
+        outside = model.evaluate_external() if has_external_test(job.run) else None
         job.destination.parent.mkdir(parents=True, exist_ok=True)
         write_json(job.destination, {"identity": job.identity(), "final_test_images": SAMPLES,
                                      "final": result, "imvisible": outside,
@@ -404,7 +408,7 @@ def main():
     output = args.output or local / "tflite_test"
     cache = args.cache or output / ".test_cache"
     source = args.exports or local / "tflite_v2"
-    include_external = any(row["run"].startswith("signal_imvisible_") and matches_filters(row, args)
+    include_external = any(has_external_test(row["run"]) and matches_filters(row, args)
                            for row in read_rows(source / "summary.csv"))
     identity = prepare_cache(args.data_root, cache, include_external=include_external)
     evaluator_directory = stage_geometry_evaluator(cache)

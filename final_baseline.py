@@ -109,7 +109,8 @@ def select(history, reference):
 
 
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
-               model_options=None, near_depth_range=None, entrance_depth_settings=None, encoder_name=None):
+               model_options=None, near_depth_range=None, entrance_depth_settings=None, encoder_name=None,
+               geometry_weights=None, external_signal=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -130,6 +131,10 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
         cfg["near_depth_range"] = near_depth_range
     if entrance_depth_settings is not None:
         cfg["entrance_depth_settings"] = entrance_depth_settings
+    if geometry_weights is not None:
+        cfg["geometry_weights"] = geometry_weights
+    if external_signal is not None:
+        cfg["external_signal"] = True
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -154,7 +159,7 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
               f"2-5m {validation[METRICS[1]]:.3f} m | macro F1 {validation[METRICS[2]]:.4f}", flush=True)
 
     if len(history) < EPOCHS:
-        train(cfg, resume=state, epoch_hook=save_epoch)
+        train(cfg, resume=state, epoch_hook=save_epoch, external_signal=external_signal)
     write_json(folder / "validation.json", history)
     return history, weights, run_name(cfg)
 
