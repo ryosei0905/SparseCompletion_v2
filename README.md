@@ -1,3 +1,64 @@
+# 格子特徴を使う4点座標と直接角度ヘッド V2 / Spatial-grid four-point head and independent angle V2
+
+[日本語](#比較設計) · [English](#experiment-design)
+
+## 比較設計
+
+`2026-12-07-angle-spatial-grid-v1` を起点とする。EfficientNet-B0を共有し、単眼深度・信号状態・横断歩道の有無を同時に学習する。全条件でbboxとカメラ高さを省く。V1と同じ `final` データ、画像前処理、深度先行5エポック、最適化設定を使う。4点V1、中点・直接角度V1、格子V1の対応する保存済み重みを、データと選定基準が一致する条件で比較に使用する。
+
+| プロファイル | 横断歩道の学習内容と損失の重み | 主な対照 |
+|---|---|---|
+| `grid-angle` | 縦8×横4の格子で補正した4点座標（5.0）、4点由来の角度（0.1） | 4点V1 `angle` と比べ、同じ損失で格子特徴の効果を測る |
+| `grid-direct` | `grid-angle` ＋直接角度（1.0） | 同じ格子を使う `grid-angle` と比べ、角度ヘッドの追加効果を測る |
+
+角度の正解は元の4点アノテーションから作る。end 0・1の平均とstart 2・3の平均を結び、画像の水平右を0°、真上を90°とする180°周期の向きを使う。直接角度ヘッドは倍角ベクトルを出力する。学習後は中点由来の角度MAEを全構成で比較し、直接角度MAEがある構成はその値も併記する。角度は中心線長別のMAE・P90、信号はクラス別適合率・再現率・F1、深度は2～5 mのRMSEを比較する。
+
+対照のGT/rawテスト結果は、同じ `final` 1,074枚での3 seed平均。
+
+| 保存済みの構成 | 2中点角度MAE | 直接角度MAE | 2～5 m深度RMSE | 信号macro F1 |
+|---|---:|---:|---:|---:|
+| main-only（4点） | 13.534° | — | 0.7453 m | 0.9057 |
+| 4点V1・角度損失 | 13.082° | — | 0.7302 m | 0.8923 |
+| 4点V1・中点損失＋角度損失 | 12.840° | — | 0.7571 m | 0.8996 |
+| 2中点V1のみ | 18.038° | — | 0.7213 m | 0.8959 |
+| 2中点V1＋直接角度 | 17.005° | 13.185° | 0.7321 m | 0.8815 |
+| 格子V1・4点 | 15.908° | — | 0.7430 m | 0.8973 |
+
+The table shows the archived GT/raw controls evaluated on the same 1,074 `final` test images, averaged over three seeds. V2 metrics will be added by the launcher after training.
+
+### 実行と保存
+
+このブランチの作業フォルダでPowerShellを開く。
+
+```powershell
+.\START_ANGLE_SPATIAL_GRID.cmd --verify
+.\START_ANGLE_SPATIAL_GRID.cmd --condition gt/raw
+.\START_ANGLE_SPATIAL_GRID.cmd --condition gt/raw pseudo/raw --profile grid-angle grid-direct
+.\START_ANGLE_SPATIAL_GRID.cmd
+```
+
+`--verify` は構成・データ・対照重みを読み取って確認する。学習は `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical` を1つ以上選べる。引数なしは全プロファイルと全4条件。GT/rawのみは最大6回、全条件は最大24回。各回は100エポック、seed 42・43・44、FP32（TF32無効）、自前32枚／更新。再開は同じ引数で実行する。
+
+保存先は主チェックアウトの `.local/angle_spatial_grid_main_only_v2/<条件>/<プロファイル>/`。全エポックの重みと検証履歴を保存し、6～100エポックのうち、中点由来角度MAE、2～5 m深度RMSE、信号macro F1の平均相対改善率が最大の重みを選定する。条件別の `comparison.csv` / `comparison.json` に、保存済みV1と完了済みV2の結果を同じseedで並べる。 `archives.json` に対照の出所を記録する。
+
+GT/rawを主比較とする。canonicalの角度は、予測4点の点順を元のend/startの並びに戻して計算する。保存済みcanonicalの4点モデルもこの方法でテスト値を再測定し、選定時に使った旧基準は `archives.json` に記録する。rawの保存済みテスト値はそのまま使用する。
+
+V2の本学習結果は学習後に出力する。角度を改善した場合も、同じseedの近距離深度と信号の変化を確認する。
+
+## Experiment design
+
+`grid-angle` retains V1's zero-initialized 8-by-4 spatial correction to the four-point head and adds derived-angle supervision (0.1) to the coordinate loss (5.0). `grid-direct` adds the same pooled-feature direct-angle head (1.0) used by the four-point V2 branch. The V1 grid is included as the coordinate-only reference. The matched grid pair isolates the contribution of direct angle supervision.
+
+All profiles retain the same main-only tasks: monocular depth, signal classification, and crosswalk presence. Bounding boxes and camera height are disabled. The fixed `final` split, the five-epoch depth warm-up, 100 epochs, seeds 42/43/44, FP32, and the batch size of 32 match V1. Checkpoints use the shared three-task validation score, with the midpoint-derived angle as the primary angle metric. Historical models from the three angle branches are reused when the condition, data, and selection reference match. The optional canonical results use named end/start ordering at test time, with historical checkpoint selection recorded separately.
+
+Pass one or more conditions or profiles to the launcher, or omit arguments to run all of them. Use `--verify` for preflight and the same training command to resume. The comparison files include angle MAE by line length, direct-angle results when available, near-range depth RMSE, and class-level signal metrics.
+
+---
+
+## V1の記録 / Archived V1 instructions
+
+以下の起動例は `2026-12-07-angle-spatial-grid-v1` 用。 The commands below belong to the V1 checkout.
+
 # 縦8×横4の格子を使う4点推定 / Spatial grid for four-point regression
 
 [日本語](#日本語) | [English](#english)
