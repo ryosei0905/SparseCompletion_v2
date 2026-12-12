@@ -30,7 +30,7 @@ from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
 from model import MultiTaskNet
-from geometry_supervision import geometry_losses, to_raw_order
+from geometry_supervision import geometry_losses, native_geometry_losses, to_raw_order
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
@@ -49,6 +49,9 @@ def train(cfg, *, resume=None, epoch_hook=None):
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
     geometry_weights = cfg.get("geometry_weights", {})
+    geometry_mode = cfg.get("geometry_representation", "four-point")
+    four_point = geometry_mode.startswith("four-point")
+    named_angle = cfg.get("named_angle", False)
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
@@ -56,6 +59,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
                                return_raw_order=bool(geometry_weights) and cfg["kpt_order"] == "canonical", **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
+                             return_raw_order=named_angle and cfg["kpt_order"] == "canonical",
                              **ds_kw)
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
           f"depth_source={cfg['depth_source']} | kpt_order={cfg['kpt_order']}")
@@ -69,7 +73,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
 
     torch.manual_seed(cfg["seed"])
     model = MultiTaskNet(encoder_name=cfg["encoder_name"], pretrained=cfg["pretrained"] and resume is None,
-                         max_objects=cfg["max_objects"],
+                         max_objects=cfg["max_objects"], geometry_representation=geometry_mode,
                          **cfg.get("model_options", {})).to(device)
     has_bbox = hasattr(model, "bbox_head")
     has_height = hasattr(model, "height_head")
@@ -131,11 +135,16 @@ def train(cfg, *, resume=None, epoch_hook=None):
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
                 if geometry_weights:
-                    points = out["keypoints_reg"]
-                    if "raw_order" in batch:
-                        points = to_raw_order(points, batch["raw_order"])
                     targets = batch.get("raw_keypoints", batch["keypoints"])
-                    extra = geometry_losses(points, targets, batch["obj_mask"], geometry_weights)
+                    if four_point:
+                        points = out["keypoints_reg"]
+                        if "raw_order" in batch:
+                            points = to_raw_order(points, batch["raw_order"])
+                        extra = geometry_losses(points, targets, batch["obj_mask"], geometry_weights)
+                    else:
+                        extra = {}
+                    extra.update(native_geometry_losses(out, targets, batch["obj_mask"], geometry_weights)
+                                 if "midpoints_reg" in out or "angle_vector" in out else {})
                     for key, term in extra.items():
                         loss = loss + geometry_weights[key] * term
                         agg[f"geometry_{key}"] += term.item()
@@ -152,16 +161,19 @@ def train(cfg, *, resume=None, epoch_hook=None):
         row = {k: agg[k] / max(n, 1) for k in agg}
         val = evaluate_model(model, val_ds, device, num_workers=cfg["num_workers"],
                              include_test_metrics=epoch_hook is not None,
-                             final_breakdown=epoch_hook is not None)
+                             final_breakdown=epoch_hook is not None, named_angle=named_angle)
         sec = time.time() - t0
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
-              + (f" kpt {row['kpt']:.4f}" if use_det else "")
+              + (f" kpt {row['kpt']:.4f}" if use_det and four_point else "")
               + (f" iou {row['iou']:.3f}" if use_det and has_bbox else "")
               + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
               + (f" IoU {val['mean_iou']:.3f}" if has_bbox else "")
-              + f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f} | {sec:.0f}s", flush=True)
+              + (f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f}"
+                 if four_point else "")
+              + f" | {sec:.0f}s", flush=True)
         log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"] if has_bbox else None,
-                        row["iou"] if has_bbox else None, row["kpt"],
+                        row["iou"] if has_bbox else None,
+                        row["kpt"] if four_point else None,
                         row["light"], row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
                        + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)]
                        + [row[f"geometry_{key}"] for key in geometry_weights])

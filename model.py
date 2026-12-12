@@ -88,7 +88,8 @@ class UpBlock(nn.Module):
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0, predict_bbox=True, predict_height=True
+                    min_depth=1e-3, max_depth=20.0, predict_bbox=True, predict_height=True,
+                    geometry_representation="four-point", keypoint_grid=False
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -123,6 +124,33 @@ class MultiTaskNet(nn.Module):
             del self.bbox_head
         if not predict_height:
             del self.height_head
+        if geometry_representation not in ("four-point", "four-point-angle", "midpoint", "angle", "midpoint-angle"):
+            raise ValueError(f"Unknown geometry representation: {geometry_representation}")
+        if not geometry_representation.startswith("four-point"):
+            del self.kpt_head
+            # Keep both heads' initial draws aligned across native representations.
+            self.midpoint_head = nn.Linear(256, M * 4)
+            self.angle_head = nn.Linear(256, M * 2)
+            if "midpoint" not in geometry_representation:
+                del self.midpoint_head
+            if "angle" not in geometry_representation:
+                del self.angle_head
+        elif geometry_representation == "four-point-angle":
+            with torch.random.fork_rng(devices=[]):
+                self.angle_head = nn.Linear(256, M * 2)
+
+        self.spatial_kpt = None
+        if keypoint_grid:
+            if not hasattr(self, "kpt_head"):
+                raise ValueError("The spatial grid requires a four-point coordinate output")
+            with torch.random.fork_rng(devices=[]):
+                self.spatial_kpt = nn.Sequential(
+                    nn.AdaptiveAvgPool2d((8, 4)),
+                    nn.Conv2d(c5, 16, kernel_size=1, bias=False),
+                    nn.Flatten(),
+                    nn.Linear(16 * 8 * 4, M * K * 2, bias=False),
+                )
+            nn.init.zeros_(self.spatial_kpt[-1].weight)
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
@@ -146,15 +174,22 @@ class MultiTaskNet(nn.Module):
         M, K = self.max_objects, self.n_keypoints
 
         obj         = self.obj_head(g).view(B, M)                       # [B,M] logit
-        kpt_reg     = torch.sigmoid(self.kpt_head(g)).view(B, M, K, 2)  # [B,M,K,2]
         light       = self.light_head(g)                                # [B,n_light]
 
         out = {
             "depth": depth, 
             "objectness": obj,
-            "keypoints_reg": kpt_reg, 
-            "light": light,
         }
+        if hasattr(self, "kpt_head"):
+            kpt_logits = self.kpt_head(g)
+            if self.spatial_kpt is not None:
+                kpt_logits = kpt_logits + self.spatial_kpt(f5)
+            out["keypoints_reg"] = torch.sigmoid(kpt_logits).view(B, M, K, 2)
+        out["light"] = light
+        if hasattr(self, "midpoint_head"):
+            out["midpoints_reg"] = torch.sigmoid(self.midpoint_head(g)).view(B, M, 2, 2)
+        if hasattr(self, "angle_head"):
+            out["angle_vector"] = self.angle_head(g).view(B, M, 2)
 
         if hasattr(self, "bbox_head"):
             out["bbox"] = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)
@@ -167,10 +202,12 @@ class MultiTaskNet(nn.Module):
         # ----- jalur geometry (opsional) -----
         # saat deployment height tak diketahui -> pakai height prediksi model
         if use_geometry:
+            if "keypoints_reg" not in out:
+                raise ValueError("The depth-and-height geometry path requires the four-point head")
             if height_cm is None and "log_height" not in out:
                 raise ValueError("Geometry mode requires an explicit camera height")
             h_use = height_cm if height_cm is not None else out["log_height"].exp()
-            out["keypoints_geo"] = self._geometry_keypoints(kpt_reg, depth, h_use)
+            out["keypoints_geo"] = self._geometry_keypoints(out["keypoints_reg"], depth, h_use)
 
         return out
 
@@ -210,4 +247,3 @@ if __name__ == '__main__':
     
     for pred_key in pred.keys(): 
         print(f"{pred_key} : {pred[pred_key].shape}")
-    

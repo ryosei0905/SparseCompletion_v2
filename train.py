@@ -68,9 +68,11 @@ def detection_loss(out, batch, w_bbox_l1, w_bbox_ciou):
         l_bbox = bbox_l1 = bbox_ciou = l_obj.new_zeros(())
         iou = 0.0
 
-    vis = batch["keypoints"][..., 2:3]
-    l_kpt = (torch.abs(out["keypoints_reg"] - batch["keypoints"][..., :2]) * vis).sum() \
-            / vis.sum().clamp(min=1.0) / 2.0
+    l_kpt = l_obj.new_zeros(())
+    if "keypoints_reg" in out:
+        vis = batch["keypoints"][..., 2:3]
+        l_kpt = (torch.abs(out["keypoints_reg"] - batch["keypoints"][..., :2]) * vis).sum() \
+                / vis.sum().clamp(min=1.0) / 2.0
 
     l_light = F.cross_entropy(out["light"], batch["light"])
     return l_obj, l_bbox, l_kpt, l_light, bbox_l1, bbox_ciou, iou

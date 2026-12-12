@@ -58,33 +58,78 @@ def _pairwise_mean(xy):
     return d[:, iu[0], iu[1]].mean(-1)
 
 
-def geometry_metrics(predicted, target, named_prediction=None):
-    """Measure midpoint errors and angle errors by ground-truth line length in pixels."""
-    pred_mid = midpoints(predicted if named_prediction is None else named_prediction)
-    target_mid = midpoints(target)
+def midpoint_position_metrics(pred_mid, target_mid):
     offsets = (pred_mid - target_mid).norm(dim=-1)
     finite = torch.isfinite(offsets).all(dim=-1)
     offsets = offsets[finite]
-    metrics = {
+    return {
         "midpoint_position_count": len(offsets),
         "end_midpoint_mae_px": offsets[:, 0].mean().item() if len(offsets) else None,
         "start_midpoint_mae_px": offsets[:, 1].mean().item() if len(offsets) else None,
         "midpoint_mae_px": offsets.mean().item() if len(offsets) else None,
     }
-    lengths = (target_mid[:, 1] - target_mid[:, 0]).norm(dim=-1)
+
+
+def angle_band_metrics(lengths, errors_for, prefix):
+    metrics = {}
     for label, lower, upper in ANGLE_LENGTH_BANDS:
-        in_band = (lengths > 1e-6) & (lengths >= lower) & (lengths < upper)
-        errors, invalid = midpoint_angle_errors(predicted[in_band], target[in_band])
-        metrics[f"angle_{label}_count"] = errors.numel()
-        metrics[f"angle_{label}_invalid_predictions"] = invalid
-        metrics[f"angle_{label}_mae_deg"] = errors.mean().item() if errors.numel() else None
-        metrics[f"angle_{label}_p90_deg"] = torch.quantile(errors, 0.9).item() if errors.numel() else None
+        errors, invalid = errors_for((lengths > 1e-6) & (lengths >= lower) & (lengths < upper))
+        key = f"{prefix}_{label}"
+        metrics[f"{key}_count"] = errors.numel()
+        metrics[f"{key}_invalid_predictions"] = invalid
+        metrics[f"{key}_mae_deg"] = errors.mean().item() if errors.numel() else None
+        metrics[f"{key}_p90_deg"] = torch.quantile(errors, 0.9).item() if errors.numel() else None
     return metrics
+
+
+def geometry_metrics(predicted, target, named_prediction=None):
+    """Measure midpoint errors and angle errors by ground-truth line length in pixels."""
+    pred_mid = midpoints(predicted if named_prediction is None else named_prediction)
+    target_mid = midpoints(target)
+    lengths = (target_mid[:, 1] - target_mid[:, 0]).norm(dim=-1)
+    metrics = midpoint_position_metrics(pred_mid, target_mid)
+    metrics.update(angle_band_metrics(lengths, lambda mask: midpoint_angle_errors(predicted[mask], target[mask]),
+                                      "angle"))
+    return metrics
+
+
+def native_angle_metrics(prediction, target_mid, direct, final_breakdown, geometry_breakdown):
+    gt_line = target_mid[:, 1] - target_mid[:, 0]
+    lengths = gt_line.norm(dim=-1)
+    valid_gt = torch.isfinite(gt_line).all(dim=-1) & (lengths > 1e-6)
+    angle_gt = torch.rad2deg(torch.atan2(-gt_line[:, 1], gt_line[:, 0]))
+    if direct:
+        vector = prediction
+        angle_pred = torch.rad2deg(torch.atan2(vector[:, 1], vector[:, 0])) * 0.5
+    else:
+        vector = prediction[:, 1] - prediction[:, 0]
+        angle_pred = torch.rad2deg(torch.atan2(-vector[:, 1], vector[:, 0]))
+    valid_pred = torch.isfinite(vector).all(dim=-1) & (vector.norm(dim=-1) > 1e-6)
+    errors = ((angle_pred - angle_gt + 90.) % 180. - 90.).abs()
+    errors = torch.where(valid_pred, errors, 90.)
+
+    def errors_for(mask):
+        selected = mask & valid_gt
+        return errors[selected], (~valid_pred & selected).sum().item()
+
+    def summarize(mask):
+        values, invalid = errors_for(mask)
+        return values.mean().item() if values.numel() else None, values.numel(), invalid
+
+    key = "direct_angle" if direct else "point_angle"
+    overall, count, invalid = summarize(valid_gt)
+    result = {f"{key}_mae_deg": overall, f"{key}_count": count, f"{key}_invalid_predictions": invalid}
+    if final_breakdown:
+        nonshort, n, _ = summarize(lengths >= 32)
+        result.update({f"{key}_nonshort_mae_deg": nonshort, f"{key}_nonshort_count": n})
+    if geometry_breakdown:
+        result.update(angle_band_metrics(lengths, errors_for, "direct_angle" if direct else "angle"))
+    return result
 
 
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
-                   final_breakdown=False, geometry_breakdown=False):
+                   final_breakdown=False, geometry_breakdown=False, named_angle=False):
     model.eval()
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False,
                     num_workers=num_workers, collate_fn=collate_fn)
@@ -105,6 +150,10 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     angle_sum, angle_count, invalid_predictions = 0., 0, 0
     nonshort_sum, nonshort_count = 0., 0
     geometry_points = []
+    native_targets = []
+    native_predictions = {key: [] for key, name in (("midpoints_reg", "midpoint_head"), ("angle_vector", "angle_head"))
+                          if hasattr(model, name)}
+    has_four_points = hasattr(model, "kpt_head")
 
     for batch in dl:
         for k in batch:
@@ -147,20 +196,26 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         # ---- keypoint: hanya slot terisi dengan 4 titik visible ----
         vis_all = (batch["keypoints"][..., 2] > 0.5).all(-1)          # [B,M]
         sel = slot & vis_all
-        if sel.any():
+        if sel.any() and native_predictions and include_test_metrics:
+            raw_gt = batch.get("raw_keypoints", batch["keypoints"])[sel][..., :2] * scale
+            native_targets.append(midpoints(raw_gt))
+            for key, values in native_predictions.items():
+                values.append(out[key][sel] * scale if key == "midpoints_reg" else out[key][sel])
+        if sel.any() and "keypoints_reg" in out:
             pr = out["keypoints_reg"][sel] * scale                     # [N,4,2] px
             gt = batch["keypoints"][sel][..., :2] * scale
             if include_test_metrics and (measure_angle or "raw_keypoints" in batch):
                 raw_gt = batch.get("raw_keypoints", batch["keypoints"])[sel][..., :2] * scale
-                errors, invalid = midpoint_angle_errors(pr, raw_gt)
+                named_pr = to_raw_order(pr, batch["raw_order"][sel]) if "raw_order" in batch else pr
+                angle_pr = named_pr if named_angle else pr
+                errors, invalid = midpoint_angle_errors(angle_pr, raw_gt)
                 angle_sum += errors.sum().item()
                 angle_count += errors.numel()
                 invalid_predictions += invalid
                 if geometry_breakdown:
-                    named_pr = to_raw_order(pr, batch["raw_order"][sel]) if "raw_order" in batch else pr
-                    geometry_points.append((pr, raw_gt, named_pr))
+                    geometry_points.append((angle_pr, raw_gt, named_pr))
                 if final_breakdown:
-                    nonshort, _ = midpoint_angle_errors(pr, raw_gt, min_target_length_px=32)
+                    nonshort, _ = midpoint_angle_errors(angle_pr, raw_gt, min_target_length_px=32)
                     nonshort_sum += nonshort.sum().item()
                     nonshort_count += nonshort.numel()
             d_idx = (pr - gt).norm(dim=-1)                             # [N,4]
@@ -197,27 +252,37 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     if include_test_metrics:
         res["light_macro_f1"] = sum(f1s) / max(len(f1s), 1)
     res["light_cm"] = light_cm.tolist()          # baris = GT, kolom = prediksi
-    if include_test_metrics:
+    if include_test_metrics and has_four_points:
         res.update(point_angle_mae_deg=angle_sum / angle_count if angle_count else None,
                    point_angle_count=angle_count,
                    point_angle_invalid_predictions=invalid_predictions)
-    if final_breakdown:
+    if final_breakdown and has_four_points:
         res.update(point_angle_nonshort_mae_deg=nonshort_sum / nonshort_count if nonshort_count else None,
                    point_angle_nonshort_count=nonshort_count)
+    if final_breakdown:
         res["2-5m_image_count"] = zn["2-5m"]
-    if geometry_breakdown:
+    if geometry_breakdown and has_four_points:
         if geometry_points:
             predicted_points, target_points, named_points = (torch.cat(group) for group in zip(*geometry_points))
         else:
             predicted_points = target_points = named_points = scale.new_empty((0, 4, 2))
         res.update(geometry_metrics(predicted_points, target_points, named_points))
-    res["kpt_px_idx"] = kidx_sum / max(kn, 1)
-    res["kpt_px_canon"] = kcan_sum / max(kn, 1)
-    n_obj = kn / 4 if kn else 1
-    for i, nm in enumerate(CANON_NAMES):
-        res[f"kpt_px_{nm}"] = corner_sum[i].item() / max(n_obj, 1)
-    res["kpt_pck10"] = pck / max(kn, 1)
-    res["kpt_spread"] = spread_sum / max(spread_n, 1)
+    if native_predictions and include_test_metrics:
+        target = torch.cat(native_targets) if native_targets else scale.new_empty((0, 2, 2))
+        for key, values in native_predictions.items():
+            direct = key == "angle_vector"
+            predictions = torch.cat(values) if values else scale.new_empty((0, 2) if direct else (0, 2, 2))
+            res.update(native_angle_metrics(predictions, target, direct, final_breakdown, geometry_breakdown))
+            if geometry_breakdown and not direct:
+                res.update(midpoint_position_metrics(predictions, target))
+    if has_four_points:
+        res["kpt_px_idx"] = kidx_sum / max(kn, 1)
+        res["kpt_px_canon"] = kcan_sum / max(kn, 1)
+        n_obj = kn / 4 if kn else 1
+        for i, nm in enumerate(CANON_NAMES):
+            res[f"kpt_px_{nm}"] = corner_sum[i].item() / max(n_obj, 1)
+        res["kpt_pck10"] = pck / max(kn, 1)
+        res["kpt_spread"] = spread_sum / max(spread_n, 1)
     if hasattr(model, "height_head"):
         res['height_mae_cm']=sum(height_errors)/max(len(height_errors),1)
         res['height_rmse_cm']=(sum(e*e for e in height_errors)/max(len(height_errors),1))**.5
@@ -240,21 +305,24 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  geometry_breakdown=False):
+                  geometry_breakdown=False, geometry_representation="four-point", named_angle=False):
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
                          return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
-                         return_raw_order=geometry_breakdown and split == "test" and info["kpt_order"] == "canonical")
+                         return_raw_order=(geometry_breakdown or named_angle) and split == "test"
+                         and info["kpt_order"] == "canonical")
     state = torch.load(path, map_location="cpu", weights_only=True)
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
                          max_objects=max_objects, predict_bbox="bbox_head.weight" in state,
-                         predict_height="height_head.weight" in state).to(device)
+                         predict_height="height_head.weight" in state,
+                         geometry_representation=geometry_representation,
+                         keypoint_grid="spatial_kpt.1.weight" in state).to(device)
     model.load_state_dict(state)
     res = evaluate_model(model, ds, device, num_workers=num_workers,
                          include_test_metrics=split == "test", final_breakdown=final_breakdown,
-                         geometry_breakdown=geometry_breakdown)
+                         geometry_breakdown=geometry_breakdown, named_angle=named_angle)
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 
