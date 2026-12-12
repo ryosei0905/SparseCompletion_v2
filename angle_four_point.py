@@ -38,28 +38,30 @@ METRICS = (
 )
 
 
-def checked_controls(rows, dataset, conditions):
-    _, reference, ref_hash = baseline.saved_baseline(dataset)
+def checked_controls(rows, dataset, conditions, *, local=None):
+    local = local or baseline.ROOT / ".local"
+    _, reference, ref_hash = baseline.saved_baseline(dataset, root=local / baseline.RESULTS.name)
+    grid = local / baseline.GRID.name
     use_pseudo = any(condition.startswith("pseudo/") for condition in conditions)
     teacher_rows, teacher_hash = [], None
     if use_pseudo:
-        teacher_rows = [dict(row, teacher_path=str(baseline.GRID / "teachers" / (row["frame_id"] + ".npy"))
+        teacher_rows = [dict(row, teacher_path=str(grid / "teachers" / (row["frame_id"] + ".npy"))
                              if row["split"] == "train" else "") for row in rows]
-        path = baseline.GRID / "teacher_coverage.json"
+        path = grid / "teacher_coverage.json"
         coverage = baseline.read_json(path)
         expected_frames = {r["frame_id"] for r in rows if r["split"] == "train"}
         labels = set(coverage["labels_sha256"])
         skipped = set(coverage["skipped_insufficient_sensor_depth"])
         if labels & skipped or (labels | skipped) != expected_frames:
             raise ValueError("Imported teacher coverage differs from the training split")
-        baseline.verify_teachers(teacher_rows, Path(coverage["snapshot"]))
+        baseline.verify_teachers(teacher_rows, Path(coverage["snapshot"]), grid=grid)
         teacher_hash = baseline.digest(path)
 
     controls = {}
     for condition in conditions:
         source, order = condition.split("/")
         pseudo = source == "pseudo"
-        folder = CONTROL_ROOT / condition.replace("/", "_")
+        folder = local / CONTROL_ROOT.relative_to(baseline.ROOT / ".local") / condition.replace("/", "_")
         protocol = baseline.read_json(folder / "protocol.json")
         expected = dict(dataset=dataset, seeds=list(baseline.SEEDS), epochs=baseline.EPOCHS,
                         precision="FP32", batch_size=baseline.BASE_CFG["batch_size"],
@@ -103,8 +105,8 @@ def control_diagnostics(output, rows, coco, dataset, archive, original, referenc
     return baseline.read_rows(results_path)
 
 
-def report_comparison(output, condition, results, reference_hash, *, metrics=METRICS):
-    control = {row["seed"]: row for row in results[CONTROL]}
+def report_comparison(output, condition, results, reference_hash, *, metrics=METRICS, control_profile=CONTROL):
+    control = {row["seed"]: row for row in results[control_profile]}
     paired, models = [], {}
     for profile, records in results.items():
         by_metric = {key: [] for key in metrics}
@@ -113,8 +115,8 @@ def report_comparison(output, condition, results, reference_hash, *, metrics=MET
                          control_epoch=control[row["seed"]]["selected_epoch"])
             for metric in metrics:
                 value, prior = row.get(metric), control[row["seed"]].get(metric)
-                effect = float(value) - float(prior) if value and prior else None
-                entry[metric] = float(value) if value else None
+                entry[metric] = float(value) if value not in (None, "") else None
+                effect = entry[metric] - float(prior) if entry[metric] is not None and prior not in (None, "") else None
                 entry[f"delta_{metric}"] = effect
                 by_metric[metric].append((entry[metric], effect))
             paired.append(entry)
@@ -129,7 +131,7 @@ def report_comparison(output, condition, results, reference_hash, *, metrics=MET
         }
     (output / "comparison.csv").write_bytes(baseline.csv_data(paired))
     baseline.write_json(output / "comparison.json", dict(
-        control=CONTROL, control_commit=CONTROL_REVISION, dataset_id=baseline.DATASET_ID,
+        control=control_profile, control_commit=CONTROL_REVISION, dataset_id=baseline.DATASET_ID,
         condition=condition, seeds=baseline.SEEDS, test_images=baseline.SPLIT_SIZES["test"],
         reference_lock_sha256=reference_hash, delta="profile_minus_control", profiles=models,
     ))

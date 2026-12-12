@@ -88,7 +88,8 @@ class UpBlock(nn.Module):
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0, predict_bbox=True, predict_height=True, geometry_representation="four-point"
+                    min_depth=1e-3, max_depth=20.0, predict_bbox=True, predict_height=True,
+                    geometry_representation="four-point", keypoint_grid=False
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -123,9 +124,9 @@ class MultiTaskNet(nn.Module):
             del self.bbox_head
         if not predict_height:
             del self.height_head
-        if geometry_representation not in ("four-point", "midpoint", "angle", "midpoint-angle"):
+        if geometry_representation not in ("four-point", "four-point-angle", "midpoint", "angle", "midpoint-angle"):
             raise ValueError(f"Unknown geometry representation: {geometry_representation}")
-        if geometry_representation != "four-point":
+        if not geometry_representation.startswith("four-point"):
             del self.kpt_head
             # Keep both heads' initial draws aligned across native representations.
             self.midpoint_head = nn.Linear(256, M * 4)
@@ -134,6 +135,22 @@ class MultiTaskNet(nn.Module):
                 del self.midpoint_head
             if "angle" not in geometry_representation:
                 del self.angle_head
+        elif geometry_representation == "four-point-angle":
+            with torch.random.fork_rng(devices=[]):
+                self.angle_head = nn.Linear(256, M * 2)
+
+        self.spatial_kpt = None
+        if keypoint_grid:
+            if not hasattr(self, "kpt_head"):
+                raise ValueError("The spatial grid requires a four-point coordinate output")
+            with torch.random.fork_rng(devices=[]):
+                self.spatial_kpt = nn.Sequential(
+                    nn.AdaptiveAvgPool2d((8, 4)),
+                    nn.Conv2d(c5, 16, kernel_size=1, bias=False),
+                    nn.Flatten(),
+                    nn.Linear(16 * 8 * 4, M * K * 2, bias=False),
+                )
+            nn.init.zeros_(self.spatial_kpt[-1].weight)
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
@@ -164,7 +181,10 @@ class MultiTaskNet(nn.Module):
             "objectness": obj,
         }
         if hasattr(self, "kpt_head"):
-            out["keypoints_reg"] = torch.sigmoid(self.kpt_head(g)).view(B, M, K, 2)
+            kpt_logits = self.kpt_head(g)
+            if self.spatial_kpt is not None:
+                kpt_logits = kpt_logits + self.spatial_kpt(f5)
+            out["keypoints_reg"] = torch.sigmoid(kpt_logits).view(B, M, K, 2)
         out["light"] = light
         if hasattr(self, "midpoint_head"):
             out["midpoints_reg"] = torch.sigmoid(self.midpoint_head(g)).view(B, M, 2, 2)
