@@ -51,6 +51,41 @@ def midpoint_angle_errors(predicted, target, min_target_length_px=None):
     return torch.where(valid_pred, errors, 90.), (~valid_pred).sum().item()
 
 
+def direct_angle_errors(vectors, target):
+    """Compare doubled-angle vectors and named raw targets in image pixels."""
+    line = target[:, 2:].mean(1) - target[:, :2].mean(1)
+    lengths = line.norm(dim=1)
+    valid = torch.isfinite(line).all(1) & (lengths > 1e-6)
+    vectors, line = vectors[valid], line[valid]
+    valid_prediction = torch.isfinite(vectors).all(1) & (vectors.norm(dim=1) > 1e-6)
+    prediction = 0.5 * torch.rad2deg(torch.atan2(vectors[:, 1], vectors[:, 0]))
+    truth = torch.rad2deg(torch.atan2(-line[:, 1], line[:, 0]))
+    errors = ((prediction - truth + 90.) % 180. - 90.).abs()
+    return torch.where(valid_prediction, errors, 90.), lengths[valid], (~valid_prediction).sum().item()
+
+
+def summarize_direct_angle(batches, final_breakdown, angle_length_breakdown):
+    errors = torch.cat([batch[0] for batch in batches]) if batches else torch.empty(0)
+    lengths = torch.cat([batch[1] for batch in batches]) if batches else torch.empty(0)
+    result = {
+        "direct_angle_mae_deg": errors.mean().item() if errors.numel() else None,
+        "direct_angle_count": errors.numel(),
+        "direct_angle_invalid_predictions": sum(row[2] for row in batches),
+    }
+    if final_breakdown:
+        nonshort = errors[lengths >= 32]
+        result["direct_angle_nonshort_mae_deg"] = nonshort.mean().item() if nonshort.numel() else None
+        result["direct_angle_nonshort_count"] = nonshort.numel()
+    if angle_length_breakdown:
+        for label, lower, upper in ANGLE_LENGTH_BANDS:
+            selected = errors[(lengths >= lower) & (lengths < upper)]
+            key = f"direct_angle_{label}"
+            result[f"{key}_count"] = selected.numel()
+            result[f"{key}_mae_deg"] = selected.mean().item() if selected.numel() else None
+            result[f"{key}_p90_deg"] = torch.quantile(selected, 0.9).item() if selected.numel() else None
+    return result
+
+
 def _pairwise_mean(xy):
     """xy [N,4,2] -> rata-rata jarak antar 6 pasang titik, [N]."""
     d = torch.cdist(xy, xy)                     # [N,4,4]
@@ -106,6 +141,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     angle_sum, angle_count, invalid_predictions = 0., 0, 0
     nonshort_sum, nonshort_count = 0., 0
     bands = {label: [] for label, _, _ in ANGLE_LENGTH_BANDS} if angle_length_breakdown else {}
+    direct_batches = [] if include_test_metrics and hasattr(model, "angle_head") else None
 
     for batch in dl:
         for k in batch:
@@ -170,6 +206,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
                     nonshort, _ = midpoint_angle_errors(pr, raw_gt, min_target_length_px=32)
                     nonshort_sum += nonshort.sum().item()
                     nonshort_count += nonshort.numel()
+                if direct_batches is not None:
+                    direct_errors, direct_lengths, direct_invalid = direct_angle_errors(out["angle_vector"][sel], raw_gt)
+                    direct_batches.append((direct_errors.cpu(), direct_lengths.cpu(), direct_invalid))
             d_idx = (pr - gt).norm(dim=-1)                             # [N,4]
             pr_c, gt_c = canonicalize_tensor(pr), canonicalize_tensor(gt)
             d_can = (pr_c - gt_c).norm(dim=-1)
@@ -199,6 +238,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         res[f"angle_{label}_count"] = errors.numel()
         res[f"angle_{label}_mae_deg"] = errors.mean().item() if errors.numel() else None
         res[f"angle_{label}_p90_deg"] = torch.quantile(errors, 0.9).item() if errors.numel() else None
+    if direct_batches is not None:
+        res.update(summarize_direct_angle(direct_batches, final_breakdown, angle_length_breakdown))
     res["kpt_px_idx"] = kidx_sum / max(kn, 1)
     res["kpt_px_canon"] = kcan_sum / max(kn, 1)
     n_obj = kn / 4 if kn else 1

@@ -21,6 +21,7 @@ from export_branch_tflite import CONDITIONS, EXPERIMENTS, FORMATS, ROOT, digest,
 DATASET_KEYS = ("image", "depth", "depth_mask", "bbox", "obj_mask", "keypoints", "light", "height_cm")
 EXTERNAL_COUNTS = {"No-Light": 420, "Green": 380, "Red": 244}
 GEOMETRY_REF = "2026-12-07-angle-native-geometry-v1"
+INTEGRATED_V3 = "integrated_multitask_v3/"
 OUT_NAMES = {"keypoints": "keypoints_reg", "midpoints": "midpoints_reg"}
 SAMPLES = 1074
 _worker = {}
@@ -165,6 +166,7 @@ def init_worker(cache, evaluator_directory, threads):
     import numpy as np
     import torch
     import tensorflow as tf
+    from evaluate_v3 import evaluate_model as evaluate_integrated
 
     torch.set_num_threads(1)
     sys.path.insert(0, str(evaluator_directory))
@@ -172,7 +174,8 @@ def init_worker(cache, evaluator_directory, threads):
     evaluator = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(evaluator)
     arrays = {path.stem: np.load(path, mmap_mode="r") for path in cache.glob("*.npy")}
-    _worker.update(arrays=arrays, evaluate=evaluator.evaluate_model, interpreter=tf.lite.Interpreter, threads=threads)
+    _worker.update(arrays=arrays, evaluate=evaluator.evaluate_model, evaluate_integrated=evaluate_integrated,
+                   interpreter=tf.lite.Interpreter, threads=threads)
 
 
 class TFLiteModel:
@@ -278,7 +281,7 @@ def matches_filters(row, args):
 
 
 def has_external_test(run):
-    return run.startswith(("signal_imvisible_", "integrated_multitask_v1/", "integrated_multitask_v2/"))
+    return run.startswith(("signal_imvisible_", "integrated_multitask_v1/", "integrated_multitask_v2/", INTEGRATED_V3))
 
 
 def jobs_for(args, identity, source, output):
@@ -314,8 +317,12 @@ def run_job(job):
         order = job.condition.split("/")[1]
         model = TFLiteModel(job.model, job.outputs, order)
         data = CachedDataset(_worker["arrays"], order)
-        result = _worker["evaluate"](model, data, device="cpu", batch_size=4, num_workers=0,
-                                     final_breakdown=True, geometry_breakdown=True)
+        if job.run.startswith(INTEGRATED_V3):
+            result = _worker["evaluate_integrated"](model, data, device="cpu", batch_size=4, num_workers=0,
+                                                    final_breakdown=True, angle_length_breakdown=True)
+        else:
+            result = _worker["evaluate"](model, data, device="cpu", batch_size=4, num_workers=0,
+                                         final_breakdown=True, geometry_breakdown=True)
         if model.position != SAMPLES:
             raise ValueError(f"Incomplete final test evaluation: {model.position}")
         if "keypoints" not in job.outputs:
@@ -413,6 +420,9 @@ def main():
     identity = prepare_cache(args.data_root, cache, include_external=include_external)
     evaluator_directory = stage_geometry_evaluator(cache)
     identity["evaluator_sha256"] = [digest(path) for path in sorted(evaluator_directory.glob("*.py"))]
+    if any(row["run"].startswith(INTEGRATED_V3) and matches_filters(row, args)
+           for row in read_rows(source / "summary.csv")):
+        identity["integrated_evaluator_sha256"] = digest(ROOT / "evaluate_v3.py")
     identity["evaluation_source_sha256"] = digest(Path(__file__).resolve())
     jobs = jobs_for(args, identity, source, output)
     if not jobs:

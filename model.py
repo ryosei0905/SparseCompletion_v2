@@ -110,7 +110,7 @@ class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
                     min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
-                    depth_decoder="standard",
+                    depth_decoder="standard", direct_angle=False,
                     ):
         super().__init__()
         if depth_decoder not in ("standard", "lightweight"):
@@ -151,6 +151,10 @@ class MultiTaskNet(nn.Module):
             with torch.random.fork_rng(devices=[]):
                 for stage, channels in enumerate(stages, start=1):
                     setattr(self, f"up{stage}", LightweightUpBlock(*channels))
+        if direct_angle:
+            # Seed-matched V2 and V3 retain the same initialization and RNG state.
+            with torch.random.fork_rng(devices=[]):
+                self.angle_head = nn.Linear(256, M * 2)
 
     def forward_light(self, x):
         """Run the shared encoder and signal head for signal-only supervision."""
@@ -192,6 +196,8 @@ class MultiTaskNet(nn.Module):
             out["bbox"] = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)
         if hasattr(self, "height_head"):
             out["log_height"] = self.height_head(g)
+        if hasattr(self, "angle_head"):
+            out["angle_vector"] = self.angle_head(g).view(B, M, 2)
 
         # for pred_key in out.keys(): 
         #     print(f"{pred_key} : {out[pred_key].min()} {out[pred_key].max()} {out[pred_key].mean()}")

@@ -1,3 +1,56 @@
+# 統合マルチタスクモデル V3 / Integrated multitask model V3
+
+[日本語](#v3の設計) · [English](#v3-design-and-training)
+
+## V3の設計
+
+`2026-12-13-integrated-multitask-v3` は、統合V2と同じ画像特徴を使って横断歩道の向きを直接予測するヘッドを追加する。角度系の個別実験では、bbox・高さなしの4点モデルにこのヘッドを追加すると、4点から求めた2中点角度MAEが13.082°から11.677°に改善した。V3ではbboxを使う統合構成でも効果が再現するかを検証する。
+
+| 項目 | 統合V3の設定 |
+|---|---|
+| 入力・モデル | RGB縦512×横256、EfficientNet-B0、標準深度デコーダー |
+| 補助タスク・画像拡張 | bboxあり、カメラ高さなし、画像拡張なし |
+| 横断歩道の教師 | 4点座標損失5.0、4点由来の2中点角度損失0.1、直接角度損失1.0 |
+| 深度 | 2～5 mのSoftDelta損失を2倍 |
+| 信号 | 6エポック目から目視済みImVisible v2を各更新に16枚追加。赤4・青4・無点灯8、信号損失の重み0.5 |
+| 学習順 | 自前画像は1エポック目から全タスクを同時学習 |
+
+直接角度ヘッドは各横断歩道スロットについて倍角ベクトルを出力する。角度の正解は従来どおり4点アノテーションのend 0・1とstart 2・3の各中点から求める。角度は水平右向き0°、真上90°の180°周期。新ヘッドは2,056パラメータで、合計5,710,396パラメータ。既存層は同じseedで統合V2と同じ初期値になる。V2の選定重みは対照に使い、V3はImageNet初期値のB0と新規初期化したタスクヘッドから学習する。
+
+### 実行と評価
+
+このブランチの作業フォルダでPowerShellを開く。
+
+```powershell
+.\START_INTEGRATED.cmd --verify
+.\START_INTEGRATED.cmd --condition gt/raw
+```
+
+主比較のGT/rawはseed 42・43・44で各100エポック。FP32（TF32無効）、自前バッチ32、AdamW＋OneCycleLR。データは `final` の固定分割（学習3,727枚、検証528枚、テスト1,074枚）。`--condition gt/raw pseudo/raw` のように複数指定でき、引数なしは全4条件（最大12試行）を実行する。同じ引数で再開する。
+
+検証セットで**2中点由来の角度MAE・2～5 m深度RMSE・信号macro F1**の共通スコアを使って重みを選ぶ。直接角度MAEは独立に記録する。テストでは両方の角度、中心線長別MAE・P90、入口距離、信号のクラス別適合率・再現率・F1、bbox IoUを確認する。ImVisibleの信号評価と青判定しきい値はV2の評価手順に従う。
+
+出力は主チェックアウトの `.local/integrated_multitask_v3/<条件>/`。各エポックの重みと検証履歴は `integrated-v3/` 以下。全対照との比較は `comparison.csv`、対応するV2が完了済みの条件では同じseedの差を `effects/vs-integrated-v2/comparison.csv` に出す。GT/rawの対照となる保存済み統合V2は2中点角度MAE **10.891°**、2～5 m深度RMSE **0.6822 m**、信号macro F1 **0.9150**。V3の結果は本学習後に記録する。
+
+```powershell
+# 学習後にFP32・FP16へ変換し、同じテストで評価
+.\START_INTEGRATED.cmd --tflite --condition gt/raw
+```
+
+`--export-only` を併用すると変換まで実行する。
+
+## V3 design and training
+
+V3 adds the independent doubled-angle head from the four-point angle study to the integrated V2 architecture. It retains four-point coordinates and the derived-angle loss, and adds a direct angle loss at weight 1.0. The head adds 2,056 parameters to the 5,708,340-parameter V2 model. The model still uses EfficientNet-B0, the standard depth decoder, bbox supervision without height, no augmentation, the 2× SoftDelta weight for 2–5 m, and ImVisible v2 signal-only supervision from epoch 6.
+
+V3 starts from the same initialization and uses the same fixed data, batch size 32, FP32, 100 epochs, seeds 42/43/44, and three-task validation score as V2. Run `START_INTEGRATED.cmd --verify` for preflight and `START_INTEGRATED.cmd --condition gt/raw` to start the primary comparison manually. Run without arguments for all four conditions. The report records derived and direct angle MAE separately, and pairs the selected V3 checkpoints with the saved V2 results for matching seeds and conditions. Use `--tflite` after training to export and evaluate FP32 and FP16 models.
+
+---
+
+## 旧ブランチの記録 / Archived instructions
+
+以下の統合V2の起動例は `2026-12-12-integrated-multitask-v2` 用。 The V2 commands below belong to the V2 checkout.
+
 # 統合マルチタスクモデル V2 / Integrated multitask model V2
 
 [日本語](#v2の設計と採用根拠) · [English](#v2-design-and-training)

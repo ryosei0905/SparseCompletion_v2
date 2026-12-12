@@ -163,7 +163,9 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
                     if "raw_order" in batch:
                         points = to_raw_order(points, batch["raw_order"])
                     targets = batch.get("raw_keypoints", batch["keypoints"])
-                    for key, term in geometry_losses(points, targets, batch["obj_mask"], geometry_weights).items():
+                    terms = geometry_losses(points, targets, batch["obj_mask"], geometry_weights,
+                                            angle_vector=out.get("angle_vector"))
+                    for key, term in terms.items():
                         loss = loss + geometry_weights[key] * term
                         agg[f"geometry_{key}"] += term.item()
 

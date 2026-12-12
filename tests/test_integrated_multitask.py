@@ -13,7 +13,9 @@ import torch
 import final_baseline as baseline
 import integrated_multitask as study
 import integrated_multitask_v2 as study_v2
+from integrated_multitask_v3 import V3
 from dataset import IMG_SIZE, LIGHT_MAP
+from evaluate_v3 import direct_angle_errors, evaluate_ckpt, summarize_direct_angle
 from model import MultiTaskNet
 from signal_calibration import PRECISION, RECALL, score_signals, select_threshold
 from signal_imvisible import EXTERNAL_PER_CLASS, ExternalSignalTraining, SignalBatchSampler, SignalImages
@@ -132,6 +134,50 @@ class IntegratedMultitaskTests(unittest.TestCase):
         self.assertEqual([losses["external_light"] for _, losses in reports[:5]], [0.0] * 5)
         self.assertGreater(reports[-1][1]["external_light"], 0.0)
 
+    def test_v3_adds_only_one_output_at_initialization(self):
+        torch.manual_seed(42)
+        v2 = MultiTaskNet(pretrained=False, **study_v2.MODEL_OPTIONS).eval()
+        expected_rng = torch.get_rng_state()
+        torch.manual_seed(42)
+        v3 = MultiTaskNet(pretrained=False, **V3.model_options).eval()
+        torch.testing.assert_close(torch.get_rng_state(), expected_rng)
+        self.assertEqual(sum(p.numel() for p in v3.parameters()), 5_710_396)
+        inputs = torch.rand(1, 3, 64, 32)
+        with torch.inference_mode():
+            expected = v2(inputs)
+            actual = v3(inputs)
+        self.assertEqual(set(actual) - set(expected), {"angle_vector"})
+        for key in expected:
+            torch.testing.assert_close(expected[key], actual[key], rtol=0, atol=0)
+
+    def test_direct_angle_metrics_use_the_annotated_axis(self):
+        target = torch.tensor([
+            [[0., 0.], [0., 10.], [40., 0.], [40., 10.]],
+            [[0., 0.], [10., 0.], [0., 20.], [10., 20.]],
+            [[0., 0.], [10., 0.], [0., 0.], [10., 0.]],
+        ])
+        # Zero prediction counts as 90°, even on a short line. Degenerate GT is excluded.
+        vectors = torch.tensor([[1., 0.], [0., 0.], [1., 0.]])
+        errors, lengths, invalid = direct_angle_errors(vectors, target)
+        torch.testing.assert_close(errors, torch.tensor([0., 90.]))
+        self.assertEqual(invalid, 1)
+        result = summarize_direct_angle([(errors, lengths, invalid)], True, True)
+        self.assertEqual(result["direct_angle_mae_deg"], 45.0)
+        self.assertEqual(result["direct_angle_nonshort_mae_deg"], 0.0)
+        self.assertEqual(result["direct_angle_lt32_count"], 1)
+
+    def test_v3_trains_and_evaluates_both_angles(self):
+        reports = self.run_training_smoke(
+            model_options=V3.model_options, near_depth_range=study_v2.NEAR_RANGE,
+            geometry_weights=V3.geometry, external_signal_start_epoch=study_v2.EXTERNAL_START,
+        )
+        validation, losses = reports[0]
+        self.assertGreater(losses["geometry_direct_angle"], 0.0)
+        self.assertGreater(losses["geometry_angle"], 0.0)
+        self.assertIsNotNone(validation["direct_angle_mae_deg"])
+        self.assertIsNotNone(validation["point_angle_mae_deg"])
+        self.assertEqual(losses["external_light"], 0.0)
+
     def run_training_smoke(self, **overrides):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -141,10 +187,11 @@ class IntegratedMultitaskTests(unittest.TestCase):
             Image.new("RGB", (width, height), (30, 80, 120)).save(img)
             np.save(depth, np.full((height, width), 3500, dtype=np.uint16))
             rows, images, annotations = [], [], []
-            for i in range(6):
+            splits = ("train", "train", "train", "train", "val", "val", "test", "test")
+            for i, split in enumerate(splits):
                 frame = f"20261211_123000_0_{i}"
                 rows.append(dict(frame_id=frame, img_path=str(img), depth_path=str(depth),
-                                 split="train" if i < 4 else "val", light=list(LIGHT_MAP)[i % 3], height_cm=120))
+                                 split=split, light=list(LIGHT_MAP)[i % 3], height_cm=120))
                 images.append(dict(id=i, file_name=frame + ".png", width=width, height=height))
                 annotations.append(dict(image_id=i, category_id=1, bbox=[64, 200, 128, 180],
                                         keypoints=[80, 365, 2, 183, 353, 2, 101, 215, 2, 151, 211, 2]))
@@ -171,6 +218,17 @@ class IntegratedMultitaskTests(unittest.TestCase):
                 self.assertFalse(hasattr(model, "height_head"))
                 if overrides["model_options"]["predict_bbox"]:
                     self.assertIsNotNone(model.bbox_head.weight.grad)
+                if overrides["model_options"].get("direct_angle"):
+                    self.assertGreater(model.angle_head.weight.grad.abs().sum().item(), 0.)
+                    checkpoint = root / "v3_gt_canonical_efficientnet_b0_softdelta_last.pt"
+                    torch.save(model.state_dict(), checkpoint)
+                    result = evaluate_ckpt(str(checkpoint), str(manifest), str(coco), device="cpu",
+                                           num_workers=0, model_options=V3.model_options, final_breakdown=True,
+                                           entrance_breakdown=True, angle_length_breakdown=True)
+                    self.assertEqual(result["point_angle_count"], 2)
+                    self.assertEqual(result["direct_angle_count"], 2)
+                    self.assertEqual(result["direct_angle_ge64_count"], 2)
+                    self.assertIn("mean_iou", result)
 
             train(config, epoch_hook=record, external_signal=external)
             return reports

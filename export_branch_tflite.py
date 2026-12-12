@@ -37,6 +37,7 @@ EXPERIMENTS = {
     "2026-12-10-encoder-comparison-v1": ("encoder_comparison_v1",),
     "2026-12-11-integrated-multitask-v1": ("integrated_multitask_v1",),
     "2026-12-12-integrated-multitask-v2": ("integrated_multitask_v2",),
+    "2026-12-13-integrated-multitask-v3": ("integrated_multitask_v3",),
 }
 OUTPUT_KEYS = {
     "depth": "depth", "bbox": "bbox", "objectness": "objectness",

@@ -31,6 +31,18 @@ OWN_START = 0
 EXTERNAL_START = 5
 
 
+@dataclass(frozen=True)
+class Integration:
+    branch: str
+    experiment: str
+    profile: str
+    model_options: dict
+    geometry: dict
+
+
+V2 = Integration(BRANCH, EXPERIMENT, PROFILE, MODEL_OPTIONS, GEOMETRY)
+
+
 @dataclass
 class Archive:
     folder: Path
@@ -62,7 +74,7 @@ def read_archive(folder, condition, reference_hash, *, manifest=None, is_referen
     return Archive(folder, manifest, protocol.get("model_options") or {}, rows, lock)
 
 
-def load_archives(local, condition, main_control, reference_hash, external_identity):
+def load_archives(local, condition, main_control, reference_hash, external_identity, *, compare_v2=False):
     control_folder, control_test, control_lock = main_control
     control_protocol = baseline.read_json(control_folder / "protocol.json")
     common = {key: control_protocol[key] for key in ("dataset", "seeds", "epochs", "precision", "batch_size",
@@ -94,6 +106,17 @@ def load_archives(local, condition, main_control, reference_hash, external_ident
             detection_start_epoch=baseline.BASE_CFG["detection_start_epoch"], external=external_identity,
             external_per_class=EXTERNAL_PER_CLASS, external_weight=EXTERNAL_WEIGHT,
         )
+    if compare_v2:
+        folder = local / V2.experiment / slug / V2.profile
+        if (folder / "test_summary.json").is_file():
+            archives[V2.profile] = read_archive(
+                folder, condition, reference_hash, **matched,
+                model_options=V2.model_options, geometry_weights=V2.geometry, near_depth_range=list(NEAR_RANGE),
+                detection_start_epoch=OWN_START, external_signal_start_epoch=EXTERNAL_START,
+                external=external_identity, external_per_class=EXTERNAL_PER_CLASS, external_weight=EXTERNAL_WEIGHT,
+            )
+        elif condition == "gt/raw":
+            raise FileNotFoundError(f"The primary GT/raw comparison requires the completed V2: {folder}")
     lightweight = local / "depth_lightweight_v1" / slug / "lightweight"
     if (lightweight / "test_summary.json").is_file():
         archives["depth-lightweight-only"] = read_archive(
@@ -103,22 +126,27 @@ def load_archives(local, condition, main_control, reference_hash, external_ident
     return archives
 
 
-def run_condition(output, condition, rows, coco, dataset, reference, reference_hash, teacher_hash, external, archives):
-    folder = output / PROFILE
+def run_condition(output, condition, rows, coco, dataset, reference, reference_hash, teacher_hash, external, archives,
+                  *, integration=V2):
+    profile = integration.profile
+    options = integration.model_options
+    geometry = integration.geometry
+    folder = output / profile
     source, order = condition.split("/")
     train_images, test_images, identity = external
     archive_ids = {name: archive.identity() for name, archive in archives.items()}
+    sources = tuple(dict.fromkeys((f"{integration.experiment}.py", "integrated_multitask_v2.py",
+                                   "geometry_supervision.py", "signal_imvisible.py", "entrance_depth.py")))
     csv_path = baseline.prepare_run(
         folder, rows, dataset,
-        extra_sources=("integrated_multitask_v2.py", "geometry_supervision.py", "signal_imvisible.py",
-                       "entrance_depth.py"),
-        depth_source=source, kpt_order=order, model_options=MODEL_OPTIONS, geometry_weights=GEOMETRY,
+        extra_sources=sources,
+        depth_source=source, kpt_order=order, model_options=options, geometry_weights=geometry,
         near_depth_range=list(NEAR_RANGE), detection_start_epoch=OWN_START, external_signal_start_epoch=EXTERNAL_START,
         teacher_coverage_sha256=teacher_hash, reference_lock_sha256=reference_hash,
         external=identity, external_per_class=EXTERNAL_PER_CLASS, external_weight=EXTERNAL_WEIGHT,
     )
     if (folder / "test_summary.json").is_file():
-        print(f"Reusing completed {PROFILE} | {condition}", flush=True)
+        print(f"Reusing completed {profile} | {condition}", flush=True)
     else:
         steps = baseline.SPLIT_SIZES["train"] // baseline.BASE_CFG["batch_size"]
         runs = {}
@@ -126,41 +154,45 @@ def run_condition(output, condition, rows, coco, dataset, reference, reference_h
             signal = ExternalSignalTraining(train_images, steps, seed)
             runs[seed] = baseline.train_seed(
                 seed, csv_path, coco, output_root=folder, depth_source=source, kpt_order=order,
-                model_options=MODEL_OPTIONS, geometry_weights=GEOMETRY, near_depth_range=list(NEAR_RANGE),
+                model_options=options, geometry_weights=geometry, near_depth_range=list(NEAR_RANGE),
                 detection_start_epoch=OWN_START, external_signal_start_epoch=EXTERNAL_START, external_signal=signal,
             )
             del signal
         baseline.finalize(runs, csv_path, coco, output_root=folder, reference=reference,
-                          reference_hash=reference_hash, model_options=MODEL_OPTIONS, entrance_breakdown=True,
+                          reference_hash=reference_hash, model_options=options, entrance_breakdown=True,
                           angle_length_breakdown=True)
     lock = baseline.read_json(folder / "selection_lock.json")
     if lock.get("imported_reference_lock_sha256") != reference_hash:
         raise ValueError(f"Different validation reference: {folder}")
     trained = baseline.checked_test_results(folder, condition, lock)
-    evaluate_external(folder, lock, test_images, MODEL_OPTIONS)
+    evaluate_external(folder, lock, test_images, options)
     control = archives["main-only"]
     precision = control_precision(control.folder, control.lock, baseline.SPLIT_SIZES["val"])
-    evaluate_calibration(folder, csv_path, coco, condition, lock, trained, MODEL_OPTIONS, precision)
+    evaluate_calibration(folder, csv_path, coco, condition, lock, trained, options, precision)
     groups = {}
     for name, archive in archives.items():
+        if name == V2.profile:
+            groups[name] = archive.results
+            continue
         cache = output / "archived_diagnostics" / name
         cache.mkdir(parents=True, exist_ok=True)
         groups[name] = control_rows_with_diagnostics(
             cache, archive.folder, archive.results, archive.lock, coco,
             csv_path=archive.manifest, model_options=archive.options,
         )
-    groups[PROFILE] = trained
+    groups[profile] = trained
     baseline.write_json(output / "archived_controls.json", archive_ids)
     write_paired_comparison(output, condition, groups, reference_hash, control_profile=IMPORTED)
-    if PREVIOUS in groups:
-        pair = output / "effects" / "vs-integrated-v1"
-        pair.mkdir(parents=True, exist_ok=True)
-        write_paired_comparison(pair, condition, {PREVIOUS: groups[PREVIOUS], PROFILE: trained},
-                                reference_hash, control_profile=PREVIOUS)
+    for control_name, directory_name in ((PREVIOUS, "vs-integrated-v1"), (V2.profile, "vs-integrated-v2")):
+        if control_name in archives:
+            pair = output / "effects" / directory_name
+            pair.mkdir(parents=True, exist_ok=True)
+            write_paired_comparison(pair, condition, {control_name: groups[control_name], profile: trained},
+                                    reference_hash, control_profile=control_name)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(integration=V2):
+    parser = argparse.ArgumentParser(description="Train the integrated multitask model against matched archives.")
     parser.add_argument("--workspace", type=Path, default=baseline.ROOT, help=argparse.SUPPRESS)
     parser.add_argument("--data-root", type=Path, help="Shared final and ImVisible data directory")
     add_condition_argument(parser)
@@ -175,8 +207,8 @@ def main():
     conditions = choose_conditions(parser, args.condition)
     local, data = workspace_paths(args)
     if args.tflite:
-        run_tflite(local, data, (PROFILE,), conditions, args.workers, args.export_only, branch=BRANCH,
-                   experiment=EXPERIMENT)
+        run_tflite(local, data, (integration.profile,), conditions, args.workers, args.export_only,
+                   branch=integration.branch, experiment=integration.experiment)
         return
 
     rows, coco, dataset = baseline.final_inputs(data)
@@ -190,17 +222,18 @@ def main():
         run_rows, teacher_hash = inputs[condition.split("/")[0]]
         control = matched_control(condition, run_rows, dataset, reference_hash, teacher_hash,
                                   archive=local / "auxiliary_task_ablation_v1")
-        archives[condition] = load_archives(local, condition, control, reference_hash, external[2])
-    root = local / EXPERIMENT
+        archives[condition] = load_archives(local, condition, control, reference_hash, external[2],
+                                            compare_v2=integration != V2)
+    root = local / integration.experiment
     if args.verify:
-        model = MultiTaskNet(pretrained=False, **MODEL_OPTIONS)
+        model = MultiTaskNet(pretrained=False, **integration.model_options)
         print(json.dumps({
-            "conditions": conditions, "profile": PROFILE,
+            "conditions": conditions, "profile": integration.profile,
             "new_runs_if_untrained": len(conditions) * len(baseline.SEEDS),
             "seeds": baseline.SEEDS, "epochs": baseline.EPOCHS, "batch_size": baseline.BASE_CFG["batch_size"],
             "precision": "FP32 (TF32 disabled)", "split_sizes": baseline.SPLIT_SIZES,
-            "model_options": MODEL_OPTIONS, "parameters": sum(p.numel() for p in model.parameters()),
-            "geometry_weights": GEOMETRY, "near_depth_range": NEAR_RANGE, "first_joint_epoch": OWN_START + 1,
+            "model_options": integration.model_options, "parameters": sum(p.numel() for p in model.parameters()),
+            "geometry_weights": integration.geometry, "near_depth_range": NEAR_RANGE, "first_joint_epoch": OWN_START + 1,
             "first_external_signal_epoch": EXTERNAL_START + 1, "external_per_class": EXTERNAL_PER_CLASS,
             "external_weight": EXTERNAL_WEIGHT, "comparison_archives": {name: list(value) for name, value in archives.items()},
             "reference_sha256": reference_hash, "cuda_available": torch.cuda.is_available(), "output": str(root),
@@ -216,7 +249,7 @@ def main():
         for condition in conditions:
             run_rows, teacher_hash = inputs[condition.split("/")[0]]
             run_condition(root / condition.replace("/", "_"), condition, run_rows, coco, dataset, reference,
-                          reference_hash, teacher_hash, external, archives[condition])
+                          reference_hash, teacher_hash, external, archives[condition], integration=integration)
 
 
 if __name__ == "__main__":

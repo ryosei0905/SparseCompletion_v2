@@ -213,7 +213,7 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
                  "point_angle_nonshort_mae_deg", "light_acc", "kpt_px_canon", "objectness_f1",
-                   "mean_iou", "height_mae_cm") or key.startswith(("entrance_", "angle_"))
+                   "mean_iou", "height_mae_cm") or key.startswith(("entrance_", "angle_", "direct_angle_"))
                    or key.endswith(("_precision", "_recall", "_f1")))]
     write_json(output_root / "test_summary.json", {
         "dataset_id": DATASET_ID, "seeds": list(SEEDS), "test_images": SPLIT_SIZES["test"],
