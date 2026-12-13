@@ -42,8 +42,29 @@ Policy 2 ranks signal, angle, and depth by their own metrics.
 
 旧統合V3の成果は .local/integrated_search/archives/integrated_multitask_v3/ にある。コードはGitタグ archive/integrated-multitask-v3 で確認できる。
 
+
+### タスク別順位で2位・3位を比べる
+
+V2の総合順位1位である「bboxのみ（高さなし）・画像拡張なし・EfficientNet-B0・標準深度デコーダー・初回から同時学習」を固定する。信号は自前テストのmacro F1、角度は2中点角度MAE、深度は2～5 mのRMSEで候補を選び、同じ順位の3候補を一つの構成にする。
+
+| 指定 | 信号 | 角度 | 深度 |
+|---|---|---|---|
+| 1 | ImVisible v2 | 4点＋直接角度 | 近距離2倍 |
+| 2 | 自前データのみ | 格子4点＋直接角度 | 入口損失 |
+| 3 | ImVisible v1 | 2中点＋直接角度 | 等重み |
+
+```powershell
+.\START_INTEGRATED.cmd --task-rank 2 3 --condition gt/raw --verify
+.\START_INTEGRATED.cmd --task-rank 2 3 --condition gt/raw
+```
+
+1を加えた指定では、GT/rawで旧統合V3の保存済み結果を比較に含める。指定した順位ごとに既存の構成IDを使うので、他の起動方法で完了済みの構成も再利用できる。結果は `.local/integrated_search/task/top_3/<条件>/comparison.csv` にまとまる。
+
+
 ## Search design
 
 V1 ranks all eight factor levels by the shared three-task score. V2 ranks signal, angle, and depth by their task-specific test metrics and uses the shared score for the other factors. The shortlist is frozen from the completed GT/raw studies. Each launcher covers the complete Cartesian product for its chosen strategy and shortlist size. At top 2, each strategy has 256 configurations, with 128 shared. At top 3, the strategies share all 2,916 configurations.
 
 The two strategies use the same shared run store and reuse exact matches, including the archived integrated V3 and eligible earlier angle studies. Use --verify to check counts, --plan to export the configuration IDs, or --config to run a subset. The same arguments resume an interrupted run. Every configuration uses 100 epochs, seeds 42/43/44, batch size 32, and FP32. Model selection uses the existing validation score. The comparative CSV also reports the three task metrics on the fixed test split.
+
+With `--task-rank 2 3`, hold auxiliary tasks, augmentation, encoder, decoder, and training schedule at rank one and group signal, angle and depth candidates by their task-specific rank. Add rank `1` to include the archived V3 control for GT/raw. This mode uses the same checkpoint folders and top-three comparison CSV as running the equivalent configuration IDs explicitly.

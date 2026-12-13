@@ -17,6 +17,7 @@ from integrated_multitask_v3 import V3
 from dataset import IMG_SIZE, LIGHT_MAP
 from evaluate_v3 import direct_angle_errors, evaluate_ckpt, summarize_direct_angle
 from integration_grid import Configuration, combinations
+from integration_task_ranks import task_rank_configurations
 from model import MultiTaskNet
 from signal_calibration import PRECISION, RECALL, score_signals, select_threshold
 from signal_imvisible import EXTERNAL_PER_CLASS, ExternalSignalTraining, SignalBatchSampler, SignalImages
@@ -187,6 +188,18 @@ class IntegratedMultitaskTests(unittest.TestCase):
         self.assertEqual(len(all_configs), 2916)
         self.assertEqual(all_configs, set(combinations("task", 3)))
         self.assertTrue(first | second <= all_configs)
+
+    def test_task_rank_selection_keeps_five_factors_fixed(self):
+        expected = [
+            Configuration("bbox-only", "none", "imvisible-v2", "four-point-direct", "near-2x",
+                          "efficientnet_b0", "standard", "joint"),
+            Configuration("bbox-only", "none", "none", "grid-direct", "entrance",
+                          "efficientnet_b0", "standard", "joint"),
+            Configuration("bbox-only", "none", "imvisible-v1", "midpoint-direct", "uniform",
+                          "efficientnet_b0", "standard", "joint"),
+        ]
+        self.assertEqual(task_rank_configurations([3, 2, 1, 2]), expected)
+        self.assertTrue(set(expected) <= set(combinations("task", 3)))
 
     def test_search_uses_the_v1_signal_batch(self):
         records = [{"light": label} for label in LIGHT_MAP for _ in range(10)]
