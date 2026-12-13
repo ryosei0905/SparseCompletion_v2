@@ -1,4 +1,8 @@
-# 統合モデルの組み合わせ探索 / Integrated model search
+# 統合モデルの組み合わせ探索 V2 / Integrated model search V2
+
+**② 信号・角度・深度は各タスクの指標で順位付け。**
+
+Policy 2 ranks signal, angle, and depth by their own metrics.
 
 [日本語](#比較設計) · [English](#search-design)
 
