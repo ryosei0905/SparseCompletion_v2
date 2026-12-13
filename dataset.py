@@ -107,8 +107,9 @@ class CrossingDataset(Dataset):
 
         # GT sensor depth + mask
         depth = self._load_depth_npy(r["depth_path"]) * self.depth_scale
+        # Preserve missing sensor readings in the mask before the numeric clamp.
+        mask = (np.isfinite(depth) & (depth >= self.depth_min) & (depth < self.depth_max)).astype(np.float32)
         depth = np.clip(depth, self.depth_min, self.depth_max)
-        mask = ((depth >= self.depth_min) & (depth < self.depth_max)).astype(np.float32)
         depth = torch.from_numpy(depth).unsqueeze(0)
         depth_mask = torch.from_numpy(mask).unsqueeze(0)
 

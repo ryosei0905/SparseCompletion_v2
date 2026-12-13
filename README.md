@@ -1,70 +1,33 @@
-# 統合モデルの組み合わせ探索 V2 / Integrated model search V2
+# 深度欠損マスク修正版の統合モデル V3 / Integrated model V3 with corrected depth masking
 
-**② 信号・角度・深度は各タスクの指標で順位付け。**
+**基準①で候補を選ぶ。全項目を3タスクの総合スコアで順位付けした統合V1の候補を使用する。**
 
-Policy 2 ranks signal, angle, and depth by their own metrics.
+## 実験設計
 
-[日本語](#比較設計) · [English](#search-design)
+深度欠損マスクを修正したとき、旧統合モデルの性能がどう変わるかを比較する。センサ値の有限性と有効範囲をクリップの前に判定し、値0の欠損画素を深度損失から除外する。候補の順位は以前の個別実験で決めた順序のまま使う。
 
-## 比較設計
+順位指定では、補助タスクはbboxあり・高さなし、画像拡張なし、EfficientNet-B0、標準深度デコーダー、自前画像の全タスクを初回から学習に固定する。
 
-各個別実験の保存済みGT/raw結果から各項目の上位2または3候補を取り、8項目の全組み合わせを学習する。V1は全項目を共通の3タスク総合スコアで順位付けする。V2は信号を信号macro F1、角度を2中点角度MAE、深度を2～5 m RMSEで順位付けし、残り5項目を共通スコアで順位付けする。候補表は、この設計時点での保存済み比較結果に固定する。
+| 順位 | 信号 | 角度（V3・基準①） | 角度（V4・基準②） | 深度 |
+|---|---|---|---|---|
+| 1 | ImVisibleのRed 4・Green 4・No-Light 8 | 4点＋直接角度 | 4点＋直接角度 | 2～5 mの重み2倍 |
+| 2 | 自前のみ | 2中点＋直接角度 | 格子4点＋直接角度 | 入口損失 |
+| 3 | ImVisibleのRed 8・Green 8 | 格子4点＋直接角度 | 2中点＋直接角度 | 等重み |
 
-| 項目 | V1の上位順 | V2で変わる順位 |
-|---|---|---|
-| 補助タスク | bboxのみ → bbox＋高さ → 両方なし | 同じ |
-| 画像拡張 | なし → 画質 → 画質＋左右反転 | 同じ |
-| 信号学習 | ImVisible v2 → 外部なし → ImVisible v1 | 同じ |
-| 横断歩道角度 | 4点＋直接角度 → 2中点＋直接角度 → 格子4点＋直接角度 | 4点＋直接角度 → 格子4点＋直接角度 → 2中点＋直接角度 |
-| 深度 | 近距離2倍 → 入口損失 → 等重み | 同じ |
-| エンコーダー | EfficientNet-B0 → MobileOne-S0 → EfficientNet-Lite0 | 同じ |
-| デコーダー | 標準 → 軽量 | 同じ |
-| 学習順 | 全タスクを初回から → 最初の5エポックは深度のみ | 同じ |
+データは同じfinal分割。種は42・43・44、各100エポック、FP32、TF32無効、自前バッチ32。採用重みは従来と同じ検証総合スコアで選ぶ。GT/rawの比較表には、マスク修正済みのbbox・高さなしmain-onlyの保存済み結果を対照として掲載する。対照の2点角度MAEは10.081°、2～5 m RMSEは0.740 m、信号macro F1は0.939（3 seed平均）。
 
-上位2では各256構成、共通128構成、合計384構成。上位3では同じ2,916構成になる。デコーダーと学習順はいずれも2候補。各構成は100エポック、seed 42・43・44、FP32、TF32無効、自前バッチ32。ImVisible v1/v2はどちらの学習順でも6エポック目から信号損失だけに使う。
-
-同じ8項目・データ・学習条件は、V1／V2、上位2／上位3に共通する構成IDを持つ。保存済みの旧統合V3 GT/rawと、上位3に含まれる角度V2の独立した3構成は、設定・検証選定記録・重みのハッシュを照合して再利用する。旧統合V1・V2の個別記録は元の実験ディレクトリにある。
-
-## 実行方法 / How to run
-
-同じ起動ファイルが、現在の作業フォルダに対応する方式を実行する。既定値はGT/raw、上位2。 Only the selected strategy runs in each worktree. Defaults are GT/raw and top 2.
+## 実行手順 / Run
 
 ```powershell
-.\START_INTEGRATED.cmd --top 2 --verify
-.\START_INTEGRATED.cmd --top 3 --plan
-.\START_INTEGRATED.cmd --top 2
-.\START_INTEGRATED.cmd --top 3
+.\START_INTEGRATED.cmd --verify
+.\START_INTEGRATED.cmd
+.\START_INTEGRATED.cmd --rank 2 3 --condition gt/raw
 ```
 
---verifyで予定数と再利用数を表示する。--planで全候補とIDをCSVに出す。--config ID1 ID2を付けると、指定した構成から開始できる。条件は --condition gt/raw pseudo/raw のように指定する。--condition all は全4条件を指定する。上位2または上位3の全候補の学習を開始する前に、想定試行数を確認する。
+引数なしは共通1位のGT/rawだけを実行する。--rank 1 2 3で3構成を指定できる。--rankは以前の--task-rankでも指定できる。--top 2／--top 3で全組み合わせ、--planで学習せず候補と構成IDをCSVに出力、--configでIDから選択できる。ほかの教師条件は--conditionで選択できる。main-onlyの修正済み対照はGT/rawのみ。
 
-共通保存先は主チェックアウトの .local/integrated_search/runs/<条件>/<構成ID>/。中断後は同じ指定で再実行する。方式別の .local/integrated_search/<total または task>/top_<2 または 3>/<条件>/ に、plan.csvとcomparison.csvを保存する。comparison.csvは完了に応じて更新し、検証スコア順で、テストの指標と重みの保存先を併記する。
+同じ構成は主リポジトリの `.local/integrated_search_depth_mask/runs/<条件>/<構成ID>/` に保存し、V3とV4から共有する。中断後は同じコマンドで続行する。比較表は `.local/integrated_search_depth_mask/<total または task>/<ranks_1 など>/<条件>/comparison.csv` に更新される。マスク修正前の重みは旧結果として `.local/integrated_search/` にある。
 
-旧統合V3の成果は .local/integrated_search/archives/integrated_multitask_v3/ にある。コードはGitタグ archive/integrated-multitask-v3 で確認できる。
+## Protocol in English
 
-
-### タスク別順位で2位・3位を比べる
-
-V2の総合順位1位である「bboxのみ（高さなし）・画像拡張なし・EfficientNet-B0・標準深度デコーダー・初回から同時学習」を固定する。信号は自前テストのmacro F1、角度は2中点角度MAE、深度は2～5 mのRMSEで候補を選び、同じ順位の3候補を一つの構成にする。
-
-| 指定 | 信号 | 角度 | 深度 |
-|---|---|---|---|
-| 1 | ImVisible v2 | 4点＋直接角度 | 近距離2倍 |
-| 2 | 自前データのみ | 格子4点＋直接角度 | 入口損失 |
-| 3 | ImVisible v1 | 2中点＋直接角度 | 等重み |
-
-```powershell
-.\START_INTEGRATED.cmd --task-rank 2 3 --condition gt/raw --verify
-.\START_INTEGRATED.cmd --task-rank 2 3 --condition gt/raw
-```
-
-1を加えた指定では、GT/rawで旧統合V3の保存済み結果を比較に含める。指定した順位ごとに既存の構成IDを使うので、他の起動方法で完了済みの構成も再利用できる。結果は `.local/integrated_search/task/top_3/<条件>/comparison.csv` にまとまる。
-
-
-## Search design
-
-V1 ranks all eight factor levels by the shared three-task score. V2 ranks signal, angle, and depth by their task-specific test metrics and uses the shared score for the other factors. The shortlist is frozen from the completed GT/raw studies. Each launcher covers the complete Cartesian product for its chosen strategy and shortlist size. At top 2, each strategy has 256 configurations, with 128 shared. At top 3, the strategies share all 2,916 configurations.
-
-The two strategies use the same shared run store and reuse exact matches, including the archived integrated V3 and eligible earlier angle studies. Use --verify to check counts, --plan to export the configuration IDs, or --config to run a subset. The same arguments resume an interrupted run. Every configuration uses 100 epochs, seeds 42/43/44, batch size 32, and FP32. Model selection uses the existing validation score. The comparative CSV also reports the three task metrics on the fixed test split.
-
-With `--task-rank 2 3`, hold auxiliary tasks, augmentation, encoder, decoder, and training schedule at rank one and group signal, angle and depth candidates by their task-specific rank. Add rank `1` to include the archived V3 control for GT/raw. This mode uses the same checkpoint folders and top-three comparison CSV as running the equivalent configuration IDs explicitly.
+V3 uses ranking policy 1, the aggregate three-task score for every factor. V4 uses policy 2, with signal macro F1, midpoint-derived angle MAE, and 2–5 m depth RMSE for the three task rankings, and the aggregate score for the other five factors. Both reuse the same corrected-mask run when their configurations match. The default launch runs only rank one under GT/raw. The completed corrected-mask main-only run is included as a GT/raw control. Checkpoint selection, data splits, and training settings stay matched to the earlier integration experiments.

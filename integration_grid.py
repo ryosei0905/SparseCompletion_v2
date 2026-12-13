@@ -19,7 +19,9 @@ from integrated_multitask_v2 import Archive, read_archive
 from signal_imvisible import EXTERNAL_PER_CLASS, EXTERNAL_WEIGHT, ExternalSignalTraining, external_inputs
 
 
-EXPERIMENT = "integrated_search"
+EXPERIMENT = "integrated_search_depth_mask"
+DEPTH_MASK = "finite_sensor_value_before_clipping"
+RANKED_TASKS = {"signal", "angle", "depth"}
 RANKS = {
     "auxiliary": ("bbox-only", "bbox-height", "main-only"),
     "augmentation": ("none", "photometric", "photometric-flip"),
@@ -31,12 +33,6 @@ RANKS = {
     "schedule": ("joint", "depth-first"),
 }
 TASK_ANGLE = ("four-point-direct", "grid-direct", "midpoint-direct")
-V3_CHOICES = tuple(values[0] for values in RANKS.values())
-V2_ANGLE_ARCHIVES = {
-    "four-point-direct": ("angle_four_point_main_only_v2", "four-point-direct", "four-point-angle"),
-    "midpoint-direct": ("angle_native_geometry_main_only_v2", "midpoint-derived-direct", "midpoint-angle"),
-    "grid-direct": ("angle_spatial_grid_main_only_v2", "grid-direct", "four-point-angle"),
-}
 ENTRANCE = {"radius": 4, "min_pixels": 10, "beta": 0.5, "weight": 1.0}
 LABELS = ("No-Light", "Red", "Green")
 
@@ -75,11 +71,19 @@ class Configuration:
         return {field: getattr(self, field) for field in RANKS}
 
 
+def ranking(strategy):
+    return {**RANKS, "angle": TASK_ANGLE} if strategy == "task" else RANKS
+
+
 def combinations(strategy, top):
-    levels = dict(RANKS)
-    if strategy == "task":
-        levels["angle"] = TASK_ANGLE
-    return [Configuration(*choices) for choices in product(*(rank[:top] for rank in levels.values()))]
+    return [Configuration(*choices) for choices in product(*(rank[:top] for rank in ranking(strategy).values()))]
+
+
+def rank_configurations(strategy, ranks):
+    return [Configuration(**{
+        factor: choices[rank - 1 if factor in RANKED_TASKS else 0]
+        for factor, choices in ranking(strategy).items()
+    }) for rank in ranks]
 
 
 def training_identity(config, condition, dataset, reference_hash, teacher_hash, external_id, manifest_hash):
@@ -87,7 +91,7 @@ def training_identity(config, condition, dataset, reference_hash, teacher_hash, 
     per_class = ({}, {"Red": 8, "Green": 8}, EXTERNAL_PER_CLASS)[version]
     source, order = condition.split("/")
     return dict(
-        combination=config.record(), condition=condition, dataset=dataset,
+        combination=config.record(), condition=condition, dataset=dataset, depth_mask=DEPTH_MASK,
         reference_lock_sha256=reference_hash, effective_csv_sha256=manifest_hash,
         teacher_coverage_sha256=teacher_hash, external=external_id, external_per_class=per_class,
         external_weight=EXTERNAL_WEIGHT if version else 0.0, external_signal_version=version,
@@ -106,54 +110,15 @@ def schema_settings(identity):
     return {key: value for key, value in identity.items() if key not in fields}
 
 
-def archive_for(local, config, identity):
-    """Recognize complete earlier trials with the same model and training treatment."""
-    if identity["kpt_order"] != "raw":
+def corrected_control(local, condition, identity):
+    if condition != "gt/raw":
         return None
-    study = local / EXPERIMENT
-    slug = identity["condition"].replace("/", "_")
-    if config == Configuration(*V3_CHOICES):
-        folder = study / "archives/integrated_multitask_v3" / slug / "integrated-v3"
-        if not folder.is_dir():
-            folder = local / "integrated_multitask_v3" / slug / "integrated-v3"
-        fields = (
-            "model_options", "geometry_weights", "near_depth_range", "detection_start_epoch",
-            "external_signal_start_epoch", "external", "external_per_class", "external_weight",
-        )
-        variant = {key: identity[key] for key in fields}
-    elif (config.auxiliary, config.augmentation, config.signal, config.depth, config.encoder, config.decoder,
-          config.schedule) == ("main-only", "none", "none", "uniform", "efficientnet_b0", "standard", "depth-first"):
-        experiment, profile, geometry = V2_ANGLE_ARCHIVES[config.angle]
-        folder = local / experiment / slug / profile
-        options = {"predict_bbox": False, "predict_height": False}
-        if config.angle == "grid-direct":
-            options["keypoint_grid"] = True
-        geometry_weights = {"point_angle": 0.1, "direct_angle": 1.0}
-        if config.angle == "midpoint-direct":
-            geometry_weights["midpoint"] = baseline.BASE_CFG["w_kpt"]
-        variant = dict(model_options=options, geometry_representation=geometry, geometry_weights=geometry_weights,
-                       named_angle=True)
-    else:
-        return None
-
-    if not (folder / "test_summary.json").is_file():
-        return None
-    common = ("dataset", "seeds", "epochs", "batch_size", "precision", "torch_version", "effective_csv_sha256",
-              "teacher_coverage_sha256", "reference_lock_sha256", "depth_source", "kpt_order")
-    expected = {key: identity[key] for key in common}
-    archive = read_archive(folder, identity["condition"], identity["reference_lock_sha256"], **expected, **variant)
-    archive_settings = config.settings()
-    fields = ("encoder_name", "augmentation_profile", "near_depth_range", "entrance_depth_settings",
-              "detection_start_epoch")
-    for seed in baseline.SEEDS:
-        files = tuple((folder / f"seed_{seed}").glob("*_config.json"))
-        if len(files) != 1:
-            raise ValueError(f"Archived training configuration is missing or ambiguous: {folder}, seed {seed}")
-        recorded = baseline.read_json(files[0])["config"]
-        if (any(recorded.get(key) != archive_settings[key] for key in fields)
-                or bool(recorded.get("external_signal")) != bool(identity["external_signal_version"])):
-            raise ValueError(f"Archived training settings differ: {folder}, seed {seed}")
-    return archive
+    folder = local / "depth_missing_mask_v1" / "gt_raw"
+    fields = ("dataset", "seeds", "epochs", "batch_size", "precision", "torch_version",
+              "effective_csv_sha256", "depth_source", "kpt_order", "depth_mask")
+    expected = {key: identity[key] for key in fields}
+    return read_archive(folder, condition, identity["reference_lock_sha256"],
+                        model_options={"predict_bbox": False, "predict_height": False}, **expected)
 
 
 def train_configuration(folder, config, identity, rows, coco, reference, external):
@@ -203,7 +168,8 @@ def result_row(identifier, config, archive, reference, *, reused):
         values = baseline.read_rows(outside)
         if len(values) == len(baseline.SEEDS) and all(v.get("light_macro_f1") for v in values):
             external_f1 = mean(float(v["light_macro_f1"]) for v in values)
-    return dict(config_id=identifier, **config.record(), archived=reused,
+    levels = config.record() if config is not None else dict.fromkeys(RANKS)
+    return dict(config_id=identifier, **levels, reused=reused,
                 result_path=str(archive.folder), validation_score=mean(scores),
                 test_score=baseline.score(test_mean, reference), external_light_macro_f1=external_f1,
                 selected_epochs=" ".join(str(selected[str(seed)]["epoch"]) for seed in baseline.SEEDS), **test_mean)
@@ -230,7 +196,7 @@ def saved_result(folder, identity):
 def run_grid(args, configs, condition, rows, coco, dataset, reference, reference_hash, teacher_hash, external, local):
     root = local / EXPERIMENT
     slug = condition.replace("/", "_")
-    catalogue = root / args.strategy / f"top_{args.top}" / slug
+    catalogue = root / args.strategy / args.study / slug
     manifest_hash = sha256(baseline.csv_data(rows)).hexdigest()
     items = []
     for config in configs:
@@ -240,12 +206,12 @@ def run_grid(args, configs, condition, rows, coco, dataset, reference, reference
     selected = [item for item in items if not args.config or item[0] in args.config]
     if args.config and set(args.config) != {item[0] for item in selected}:
         raise ValueError(f"Configuration IDs must exist in the plan for {condition}")
-    archive = {name: archive_for(local, config, info) for name, config, info in items}
+    control = corrected_control(local, condition, items[0][2])
     paths = {name: root / "runs" / slug / name for name, _, _ in items}
-    saved = {name: saved_result(paths[name], info) for name, _, info in items if archive[name] is None}
-    finished = sum(archive[k] is not None or saved.get(k) is not None for k, _, _ in selected)
-    print(json.dumps(dict(strategy=args.strategy, top=args.top, condition=condition, configurations=len(selected),
-                          archived_reuse=sum(archive[k] is not None for k, _, _ in selected), finished=finished,
+    saved = {name: saved_result(paths[name], info) for name, _, info in items}
+    finished = sum(saved[k] is not None for k, _, _ in selected)
+    print(json.dumps(dict(strategy=args.strategy, study=args.study, condition=condition, configurations=len(selected),
+                          corrected_main_only=control is not None, finished=finished,
                           new_configurations=len(selected) - finished, seeds=baseline.SEEDS, epochs=baseline.EPOCHS,
                           new_seed_runs_upper_bound=(len(selected) - finished) * len(baseline.SEEDS),
                           cuda_available=torch.cuda.is_available(), report=str(catalogue)), ensure_ascii=False), flush=True)
@@ -254,20 +220,19 @@ def run_grid(args, configs, condition, rows, coco, dataset, reference, reference
     catalogue.mkdir(parents=True, exist_ok=True)
     with FileLock(str(catalogue / "run.lock"), timeout=0):
         write_table(catalogue / "plan.csv", [
-            dict(config_id=name, **config.record(), result_path=str(archive[name].folder if archive[name] else paths[name]))
+            dict(config_id=name, **config.record(), result_path=str(paths[name]))
             for name, config, _ in items
         ])
         if args.plan:
             return
-        results = {}
-        for name, config, _ in items:
-            stored = archive[name] or saved.get(name)
-            if stored is not None:
-                results[name] = result_row(name, config, stored, reference, reused=archive[name] is not None)
+        results = {name: result_row(name, config, saved[name], reference, reused=True)
+                   for name, config, _ in items if saved[name] is not None}
+        control_rows = [result_row("main-only-control", None, control, reference, reused=True)] if control else []
 
         def report():
-            if results:
-                write_table(catalogue / "comparison.csv", sorted(results.values(), key=lambda r: -r["validation_score"]))
+            table = control_rows + sorted(results.values(), key=lambda r: -r["validation_score"])
+            if table:
+                write_table(catalogue / "comparison.csv", table)
 
         report()
         for n, (name, config, info) in enumerate(selected, 1):
@@ -278,10 +243,11 @@ def run_grid(args, configs, condition, rows, coco, dataset, reference, reference
             folder.mkdir(parents=True, exist_ok=True)
             with FileLock(str(folder / "run.lock")):
                 stored = saved_result(folder, info)
-                if stored is None:
+                reused = stored is not None
+                if not reused:
                     print(f"[{n}/{len(selected)}] Training {condition} {name} {config.record()}", flush=True)
                     stored = train_configuration(folder, config, info, rows, coco, reference, external)
-            results[name] = result_row(name, config, stored, reference, reused=False)
+            results[name] = result_row(name, config, stored, reference, reused=reused)
             report()
 
 
@@ -290,7 +256,10 @@ def main():
     parser.add_argument("strategy", choices=("total", "task"), help=argparse.SUPPRESS)
     parser.add_argument("--workspace", type=Path, default=baseline.ROOT, help=argparse.SUPPRESS)
     parser.add_argument("--data-root", type=Path)
-    parser.add_argument("--top", type=int, choices=(2, 3), default=2)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--rank", "--task-rank", nargs="+", type=int, choices=(1, 2, 3),
+                           help="Match the three task ranks while holding the other factors at rank one (default: 1)")
+    selection.add_argument("--top", type=int, choices=(2, 3), help="Enumerate the full grid of top candidates")
     parser.add_argument("--condition", nargs="+", action="extend", type=str.lower,
                         choices=(*baseline.CONDITIONS, "all"), help="Training supervision (default: gt/raw)")
     parser.add_argument("--config", nargs="+", help="Run only the listed configuration IDs from the plan")
@@ -298,6 +267,8 @@ def main():
     mode.add_argument("--verify", action="store_true", help="Verify and count without writing files or training")
     mode.add_argument("--plan", action="store_true", help="Write plan.csv without training")
     args = parser.parse_args()
+    if args.rank and args.config:
+        parser.error("Choose --rank or --config")
     if args.plan and args.config:
         parser.error("--plan lists every configuration. Omit --config.")
     conditions = choose_conditions(parser, args.condition or ["gt/raw"])
@@ -313,7 +284,14 @@ def main():
     _, reference, reference_hash = baseline.saved_baseline(dataset, root=local / baseline.RESULTS.name)
     external = external_inputs(data, rows)
     pseudodata = teacher_manifest(rows, grid=local / baseline.GRID.name) if any(c.startswith("pseudo/") for c in conditions) else None
-    configs = combinations(args.strategy, args.top)
+    if args.top or args.config:
+        top = args.top or 3
+        args.study = f"top_{top}"
+        configs = combinations(args.strategy, top)
+    else:
+        ranks = sorted(set(args.rank or (1,)))
+        args.study = "ranks_" + "_".join(map(str, ranks))
+        configs = rank_configurations(args.strategy, ranks)
     for condition in conditions:
         run_rows, teacher_hash = pseudodata if condition.startswith("pseudo/") else (rows, None)
         run_grid(args, configs, condition, run_rows, coco, dataset, reference, reference_hash, teacher_hash, external, local)
