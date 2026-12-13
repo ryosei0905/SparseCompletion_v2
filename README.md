@@ -1,5 +1,29 @@
 # bboxとカメラ高さの補助タスク検証 / Bounding box and camera height ablation
 
+
+## 深度欠損マスクの比較 / Missing-depth mask study
+
+対照は補助タスクの比較ブランチの **main-only / GT/raw**。目的は、欠損を表すセンサ値0が深度損失に入る影響を、同一条件で切り分けること。センサ値の範囲と有限性をクリップ前に判定する。0や負値、20 m以上、NaN、無限大は深度教師から除外する。
+
+4点座標回帰、信号識別、物体有無、単眼深度、EfficientNet-B0、標準デコーダー、初回5エポックの深度のみの学習、SoftDeltaLoss、GT/rawを対照と揃える。bbox・高さのヘッド、画像拡張、外部信号学習、直接角度ヘッドは使わない。finalの同じ分割でseed 42・43・44を各100エポック、FP32、自前バッチ32で学習し、従来の検証総合スコアで重みを選ぶ。
+
+| 対照のテスト値（3 seed平均） | 値 |
+|---|---:|
+| 2点角度MAE | 13.534° |
+| 2～5 m RMSE | 0.745 m |
+| 信号macro F1 | 0.906 |
+
+```powershell
+.\START_DEPTH_MISSING_MASK.cmd --verify
+.\START_DEPTH_MISSING_MASK.cmd
+```
+
+保存先は主リポジトリの `.local/depth_missing_mask_v1/gt_raw/`。中断後は同じコマンドで再開する。`comparison.csv` と `comparison.json` に、seed別の対照・修正版・差、および3 seed平均を出力する。差は修正版−対照。角度は同じ2点由来の指標で、深度は2～5 mと他の距離帯、信号はmacro F1とクラス別指標を比較する。
+
+The archived main-only GT/raw model from the auxiliary-task ablation is the paired control. The only training change is to compute the validity mask from the original sensor values before clipping. The current condition uses the same final split, baseline architecture, three seeds, 100 epochs, FP32 and aggregate validation score. Run with --verify to check the archived control and inputs. The comparison reports corrected minus control for each metric.
+
+
+
 [日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
 ## 学習手順 / How to train
