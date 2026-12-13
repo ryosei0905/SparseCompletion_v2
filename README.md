@@ -1,6 +1,6 @@
-# 深度欠損マスク修正版の統合モデル V3 / Integrated model V3 with corrected depth masking
+# 深度欠損マスク修正版の統合モデル V4 / Integrated model V4 with corrected depth masking
 
-**基準①で候補を選ぶ。全項目を3タスクの総合スコアで順位付けした統合V1の候補を使用する。**
+**基準②で候補を選ぶ。信号はmacro F1、角度は2点角度MAE、深度は2～5 m RMSEで順位付けした統合V2の候補を使用する。残りの5項目は総合スコアで順位付けする。**
 
 ## 実験設計
 

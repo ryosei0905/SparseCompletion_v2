@@ -35,5 +35,5 @@ for %%I in ("%SPARSECOMPLETION_PYTHON%") do (
   set "PATH=%%~dpI;%%~dpILibrary\bin;%PATH%"
 )
 for %%I in ("%SPARSECOMPLETION_CACHE%") do set "SPARSECOMPLETION_CACHE=%%~fI"
-"%SPARSECOMPLETION_PYTHON%" -u integration_grid.py total --workspace "%SC_INTEGRATED_WORKSPACE%" %*
+"%SPARSECOMPLETION_PYTHON%" -u integration_grid.py task --workspace "%SC_INTEGRATED_WORKSPACE%" %*
 exit /b %ERRORLEVEL%
