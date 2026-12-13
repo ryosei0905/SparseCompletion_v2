@@ -16,6 +16,7 @@ import integrated_multitask_v2 as study_v2
 from integrated_multitask_v3 import V3
 from dataset import IMG_SIZE, LIGHT_MAP
 from evaluate_v3 import direct_angle_errors, evaluate_ckpt, summarize_direct_angle
+from integration_grid import Configuration, combinations
 from model import MultiTaskNet
 from signal_calibration import PRECISION, RECALL, score_signals, select_threshold
 from signal_imvisible import EXTERNAL_PER_CLASS, ExternalSignalTraining, SignalBatchSampler, SignalImages
@@ -178,6 +179,45 @@ class IntegratedMultitaskTests(unittest.TestCase):
         self.assertIsNotNone(validation["point_angle_mae_deg"])
         self.assertEqual(losses["external_light"], 0.0)
 
+    def test_search_candidate_sets_and_overlap(self):
+        first = set(combinations("total", 2))
+        second = set(combinations("task", 2))
+        self.assertEqual((len(first), len(second), len(first & second), len(first | second)), (256, 256, 128, 384))
+        all_configs = set(combinations("total", 3))
+        self.assertEqual(len(all_configs), 2916)
+        self.assertEqual(all_configs, set(combinations("task", 3)))
+        self.assertTrue(first | second <= all_configs)
+
+    def test_search_uses_the_v1_signal_batch(self):
+        records = [{"light": label} for label in LIGHT_MAP for _ in range(10)]
+        sampler = SignalBatchSampler(SimpleNamespace(records=records), steps=1, seed=42, version=1)
+        counts = Counter(records[index]["light"] for index in next(iter(sampler)))
+        self.assertEqual(counts, {"Red": 8, "Green": 8})
+
+    def test_search_composes_new_heads_with_alternative_encoders(self):
+        cases = (
+            Configuration("main-only", "photometric-flip", "none", "midpoint-direct", "entrance",
+                          "mobileone_s0", "lightweight", "joint"),
+            Configuration("bbox-height", "photometric", "imvisible-v1", "grid-direct", "uniform",
+                          "tf_efficientnet_lite0", "standard", "joint"),
+        )
+        for config in cases:
+            with self.subTest(config=config):
+                settings = config.settings()
+                settings["external_signal_start_epoch"] = 0
+                reports = self.run_training_smoke(**settings)
+                validation, losses = reports[0]
+                self.assertIsNotNone(validation["point_angle_mae_deg"])
+                self.assertIsNotNone(validation["direct_angle_mae_deg"])
+                self.assertGreater(losses["geometry_direct_angle"], 0.0)
+                if config.angle == "midpoint-direct":
+                    self.assertGreater(losses["geometry_midpoint"], 0.0)
+                    self.assertIn("depth_entrance", losses)
+                    self.assertNotIn("kpt_px_canon", validation)
+                else:
+                    self.assertGreater(losses["height"], 0.0)
+                    self.assertIn("kpt_px_canon", validation)
+
     def run_training_smoke(self, **overrides):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -213,22 +253,23 @@ class IntegratedMultitaskTests(unittest.TestCase):
             def record(epoch, model, optimizer, scheduler, validation, losses, seconds):
                 reports.append((validation, losses))
                 self.assertIsNotNone(model.light_head.weight.grad)
-                self.assertIsNotNone(model.kpt_head.weight.grad)
+                coordinates = model.midpoint_head if hasattr(model, "midpoint_head") else model.kpt_head
+                self.assertIsNotNone(coordinates.weight.grad)
                 self.assertIsNotNone(model.depth_head.weight.grad)
-                self.assertFalse(hasattr(model, "height_head"))
+                self.assertEqual(hasattr(model, "height_head"), overrides["model_options"].get("predict_height", False))
                 if overrides["model_options"]["predict_bbox"]:
                     self.assertIsNotNone(model.bbox_head.weight.grad)
                 if overrides["model_options"].get("direct_angle"):
                     self.assertGreater(model.angle_head.weight.grad.abs().sum().item(), 0.)
-                    checkpoint = root / "v3_gt_canonical_efficientnet_b0_softdelta_last.pt"
+                    checkpoint = root / f"{baseline.run_name(config)}_last.pt"
                     torch.save(model.state_dict(), checkpoint)
                     result = evaluate_ckpt(str(checkpoint), str(manifest), str(coco), device="cpu",
-                                           num_workers=0, model_options=V3.model_options, final_breakdown=True,
-                                           entrance_breakdown=True, angle_length_breakdown=True)
+                                           num_workers=0, model_options=overrides["model_options"], final_breakdown=True,
+                                           entrance_breakdown=True, angle_length_breakdown=True, named_angle=True)
                     self.assertEqual(result["point_angle_count"], 2)
                     self.assertEqual(result["direct_angle_count"], 2)
                     self.assertEqual(result["direct_angle_ge64_count"], 2)
-                    self.assertIn("mean_iou", result)
+                    self.assertEqual("mean_iou" in result, overrides["model_options"]["predict_bbox"])
 
             train(config, epoch_hook=record, external_signal=external)
             return reports

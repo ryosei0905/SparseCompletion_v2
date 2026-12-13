@@ -35,10 +35,11 @@ EXPERIMENTS = {
     "2026-12-09-depth-entrance-loss-v1": ("depth_entrance_loss_v1",),
     "2026-12-09-depth-lightweight-v1": ("depth_lightweight_v1",),
     "2026-12-10-encoder-comparison-v1": ("encoder_comparison_v1",),
-    "2026-12-11-integrated-multitask-v1": ("integrated_multitask_v1",),
-    "2026-12-12-integrated-multitask-v2": ("integrated_multitask_v2",),
-    "2026-12-13-integrated-multitask-v3": ("integrated_multitask_v3",),
+    "2026-12-11-integrated-multitask-v1": ("integrated_multitask_v1", "integrated_search/runs"),
+    "2026-12-12-integrated-multitask-v2": ("integrated_multitask_v2", "integrated_search/runs"),
+    "2026-12-13-integrated-multitask-v3": ("integrated_search/archives/integrated_multitask_v3",),
 }
+ARCHIVED_REFS = {"2026-12-13-integrated-multitask-v3": "refs/tags/archive/integrated-multitask-v3"}
 OUTPUT_KEYS = {
     "depth": "depth", "bbox": "bbox", "objectness": "objectness",
     "keypoints": "keypoints_reg", "midpoints": "midpoints_reg", "angle_vector": "angle_vector",
@@ -102,18 +103,25 @@ def collect_jobs(branches, local, output, conditions, seeds, profile, samples):
     converter_hash = ":".join(digest(ROOT / name) for name in ("export_branch_tflite.py", "tflite_conversion.py"))
     sample_hashes = {sample.name: digest(sample) for sample in samples}
     jobs = []
+    visited_experiments = set()
     for branch in branches:
-        model = git("show", f"refs/heads/{branch}:model.py")
+        ref = ARCHIVED_REFS.get(branch, f"refs/heads/{branch}")
+        model = git("show", f"{ref}:model.py")
         model_sha = hashlib.sha256(model).hexdigest()
         module = model_cache / f"{model_sha}.py"
         if not module.exists():
             module.write_bytes(model)
         for experiment in EXPERIMENTS[branch]:
+            if experiment in visited_experiments:
+                continue
+            visited_experiments.add(experiment)
             for lock_path in sorted((local / experiment).rglob("selection_lock.json")):
                 folder = lock_path.parent
                 run = folder.relative_to(local)
                 condition = next((CONDITIONS[p] for p in run.parts if p in CONDITIONS), "gt/raw")
                 if condition not in conditions or (profile and profile not in run.parts):
+                    continue
+                if experiment == "integrated_search/runs" and not (folder / "external_test_results.csv").is_file():
                     continue
                 summary = read_json(folder / "test_summary.json")
                 protocol_path = folder / "protocol.json"

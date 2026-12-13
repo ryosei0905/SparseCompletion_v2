@@ -20,11 +20,11 @@ def doubled_direction(line, minimum_length):
     return torch.stack((x.square() - y.square(), 2.0 * x * y), dim=-1)
 
 
-def geometry_losses(predicted, targets, object_mask, weights, *, angle_vector=None):
+def geometry_losses(predicted, targets, object_mask, weights, *, angle_vector=None, midpoint_output=False):
     """Supervise the four points and the optional independent direction."""
     valid = (object_mask > 0.5) & (targets[..., 2] > 0.5).all(-1)
     valid &= torch.isfinite(targets[..., :2]).all(dim=(-1, -2))
-    pred_mid = midpoints(predicted[valid])
+    pred_mid = predicted[valid] if midpoint_output else midpoints(predicted[valid])
     gt_mid = midpoints(targets[valid][..., :2])
     losses = {}
     if "midpoint" in weights:

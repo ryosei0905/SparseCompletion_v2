@@ -29,6 +29,7 @@ from model import MultiTaskNet
 from box_ops import cxcywh_to_xyxy, box_iou
 from evaluate import compute_depth_metrics, compute_depth_metrics_zoned, ZONES
 from kpt_order import canonicalize_tensor, CANON_NAMES
+from geometry_supervision import to_raw_order
 
 DEPTH_KEYS = ["RMSE", "RMSE_log", "AbsRel", "SqRel", "delta1", "delta2", "delta3"]
 LIGHT_NAMES = ["No-Light", "Green", "Red"]
@@ -119,7 +120,7 @@ def signal_metrics(light_cm, include_test_metrics=True):
 
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
-                   final_breakdown=False, entrance_breakdown=False, angle_length_breakdown=False):
+                   final_breakdown=False, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False):
     model.eval()
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False,
                     num_workers=num_workers, collate_fn=collate_fn)
@@ -142,6 +143,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     nonshort_sum, nonshort_count = 0., 0
     bands = {label: [] for label, _, _ in ANGLE_LENGTH_BANDS} if angle_length_breakdown else {}
     direct_batches = [] if include_test_metrics and hasattr(model, "angle_head") else None
+    midpoint_output = hasattr(model, "midpoint_head")
 
     for batch in dl:
         for k in batch:
@@ -184,16 +186,20 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         # ---- keypoint: hanya slot terisi dengan 4 titik visible ----
         vis_all = (batch["keypoints"][..., 2] > 0.5).all(-1)          # [B,M]
         sel = slot & vis_all
+        points = out["midpoints_reg"].repeat_interleave(2, dim=-2) if midpoint_output else out["keypoints_reg"]
         if entrance is not None:
-            entrance.add(out["keypoints_reg"], batch.get("raw_keypoints", batch["keypoints"]),
+            entrance.add(points, batch.get("raw_keypoints", batch["keypoints"]),
                          out["depth"], batch["depth"], batch["depth_mask"], sel,
-                         raw_order=batch["raw_order"] if ds.kpt_order == "canonical" else None)
+                         raw_order=batch.get("raw_order") if not midpoint_output else None)
         if sel.any():
-            pr = out["keypoints_reg"][sel] * scale                     # [N,4,2] px
+            pr = points[sel] * scale
             gt = batch["keypoints"][sel][..., :2] * scale
             if include_test_metrics and (measure_angle or "raw_keypoints" in batch):
                 raw_gt = batch.get("raw_keypoints", batch["keypoints"])[sel][..., :2] * scale
-                errors, invalid = midpoint_angle_errors(pr, raw_gt)
+                angle_pr = pr
+                if named_angle and not midpoint_output and "raw_order" in batch:
+                    angle_pr = to_raw_order(pr, batch["raw_order"][sel])
+                errors, invalid = midpoint_angle_errors(angle_pr, raw_gt)
                 angle_sum += errors.sum().item()
                 angle_count += errors.numel()
                 invalid_predictions += invalid
@@ -203,12 +209,14 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
                     for label, lower, upper in ANGLE_LENGTH_BANDS:
                         bands[label].append(errors[(valid_lengths >= lower) & (valid_lengths < upper)].cpu())
                 if final_breakdown:
-                    nonshort, _ = midpoint_angle_errors(pr, raw_gt, min_target_length_px=32)
+                    nonshort, _ = midpoint_angle_errors(angle_pr, raw_gt, min_target_length_px=32)
                     nonshort_sum += nonshort.sum().item()
                     nonshort_count += nonshort.numel()
                 if direct_batches is not None:
                     direct_errors, direct_lengths, direct_invalid = direct_angle_errors(out["angle_vector"][sel], raw_gt)
                     direct_batches.append((direct_errors.cpu(), direct_lengths.cpu(), direct_invalid))
+            if midpoint_output:
+                continue
             d_idx = (pr - gt).norm(dim=-1)                             # [N,4]
             pr_c, gt_c = canonicalize_tensor(pr), canonicalize_tensor(gt)
             d_can = (pr_c - gt_c).norm(dim=-1)
@@ -240,13 +248,14 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         res[f"angle_{label}_p90_deg"] = torch.quantile(errors, 0.9).item() if errors.numel() else None
     if direct_batches is not None:
         res.update(summarize_direct_angle(direct_batches, final_breakdown, angle_length_breakdown))
-    res["kpt_px_idx"] = kidx_sum / max(kn, 1)
-    res["kpt_px_canon"] = kcan_sum / max(kn, 1)
-    n_obj = kn / 4 if kn else 1
-    for i, nm in enumerate(CANON_NAMES):
-        res[f"kpt_px_{nm}"] = corner_sum[i].item() / max(n_obj, 1)
-    res["kpt_pck10"] = pck / max(kn, 1)
-    res["kpt_spread"] = spread_sum / max(spread_n, 1)
+    if not midpoint_output:
+        res["kpt_px_idx"] = kidx_sum / max(kn, 1)
+        res["kpt_px_canon"] = kcan_sum / max(kn, 1)
+        n_obj = kn / 4 if kn else 1
+        for i, nm in enumerate(CANON_NAMES):
+            res[f"kpt_px_{nm}"] = corner_sum[i].item() / max(n_obj, 1)
+        res["kpt_pck10"] = pck / max(kn, 1)
+        res["kpt_spread"] = spread_sum / max(spread_n, 1)
     if hasattr(model, "height_head"):
         res['height_mae_cm']=sum(height_errors)/max(len(height_errors),1)
         res['height_rmse_cm']=(sum(e*e for e in height_errors)/max(len(height_errors),1))**.5
@@ -271,7 +280,7 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  model_options=None, entrance_breakdown=False, angle_length_breakdown=False):
+                  model_options=None, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False):
     if entrance_breakdown and split != "test":
         raise ValueError("Entrance diagnostics are restricted to the test split")
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -279,13 +288,14 @@ def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
                          return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
-                         return_raw_order=entrance_breakdown and info["kpt_order"] == "canonical")
+                         return_raw_order=(entrance_breakdown or named_angle) and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
                          max_objects=max_objects, **(model_options or {})).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
     res = evaluate_model(model, ds, device, num_workers=num_workers,
                          include_test_metrics=split == "test", final_breakdown=final_breakdown,
-                         entrance_breakdown=entrance_breakdown, angle_length_breakdown=angle_length_breakdown)
+                         entrance_breakdown=entrance_breakdown, angle_length_breakdown=angle_length_breakdown,
+                         named_angle=named_angle)
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 

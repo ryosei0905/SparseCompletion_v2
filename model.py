@@ -110,7 +110,7 @@ class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
                     min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
-                    depth_decoder="standard", direct_angle=False,
+                    depth_decoder="standard", direct_angle=False, midpoint_output=False, keypoint_grid=False,
                     ):
         super().__init__()
         if depth_decoder not in ("standard", "lightweight"):
@@ -151,10 +151,27 @@ class MultiTaskNet(nn.Module):
             with torch.random.fork_rng(devices=[]):
                 for stage, channels in enumerate(stages, start=1):
                     setattr(self, f"up{stage}", LightweightUpBlock(*channels))
-        if direct_angle:
+        if midpoint_output:
+            if keypoint_grid:
+                raise ValueError("The spatial correction requires a four-point output")
+            del self.kpt_head
+            self.midpoint_head = nn.Linear(256, M * 4)
+            self.angle_head = nn.Linear(256, M * 2)
+            if not direct_angle:
+                del self.angle_head
+        elif direct_angle:
             # Seed-matched V2 and V3 retain the same initialization and RNG state.
             with torch.random.fork_rng(devices=[]):
                 self.angle_head = nn.Linear(256, M * 2)
+        if keypoint_grid:
+            with torch.random.fork_rng(devices=[]):
+                self.spatial_kpt = nn.Sequential(
+                    nn.AdaptiveAvgPool2d((8, 4)),
+                    nn.Conv2d(c5, 16, kernel_size=1, bias=False),
+                    nn.Flatten(),
+                    nn.Linear(16 * 8 * 4, M * K * 2, bias=False),
+                )
+            nn.init.zeros_(self.spatial_kpt[-1].weight)
 
     def forward_light(self, x):
         """Run the shared encoder and signal head for signal-only supervision."""
@@ -183,15 +200,20 @@ class MultiTaskNet(nn.Module):
         M, K = self.max_objects, self.n_keypoints
 
         obj         = self.obj_head(g).view(B, M)                       # [B,M] logit
-        kpt_reg     = torch.sigmoid(self.kpt_head(g)).view(B, M, K, 2)  # [B,M,K,2]
         light       = self.light_head(g)                                # [B,n_light]
 
         out = {
             "depth": depth, 
             "objectness": obj,
-            "keypoints_reg": kpt_reg, 
             "light": light,
         }
+        if hasattr(self, "kpt_head"):
+            logits = self.kpt_head(g)
+            if hasattr(self, "spatial_kpt"):
+                logits = logits + self.spatial_kpt(f5)
+            out["keypoints_reg"] = torch.sigmoid(logits).view(B, M, K, 2)
+        else:
+            out["midpoints_reg"] = self.midpoint_head(g).sigmoid().view(B, M, 2, 2)
         if hasattr(self, "bbox_head"):
             out["bbox"] = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)
         if hasattr(self, "height_head"):
@@ -205,10 +227,12 @@ class MultiTaskNet(nn.Module):
         # ----- jalur geometry (opsional) -----
         # saat deployment height tak diketahui -> pakai height prediksi model
         if use_geometry:
+            if "keypoints_reg" not in out:
+                raise ValueError("Depth-and-height geometry requires four keypoints")
             if height_cm is None and "log_height" not in out:
                 raise ValueError("Geometry mode requires an explicit camera height")
             h_use = height_cm if height_cm is not None else torch.exp(out["log_height"])
-            out["keypoints_geo"] = self._geometry_keypoints(kpt_reg, depth, h_use)
+            out["keypoints_geo"] = self._geometry_keypoints(out["keypoints_reg"], depth, h_use)
 
         return out
 

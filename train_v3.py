@@ -29,6 +29,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
+from augmentation import TrainingAugmentation
 from entrance_depth import entrance_depth_loss
 from geometry_supervision import geometry_losses, to_raw_order
 from model import MultiTaskNet
@@ -52,17 +53,22 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     entrance_settings = cfg.get("entrance_depth_settings")
     geometry_weights = cfg.get("geometry_weights", {})
     canonical = cfg["kpt_order"] == "canonical"
+    named_angle = cfg.get("named_angle", False)
     detection_start = cfg["detection_start_epoch"]
     external_start = cfg.get("external_signal_start_epoch", detection_start)
+    augmentation_profile = cfg.get("augmentation_profile")
+    augmentation = TrainingAugmentation(augmentation_profile, cfg["seed"]) if augmentation_profile else None
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
     train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
+                               augmentation=augmentation,
                                return_raw_keypoints=entrance_settings is not None and canonical,
                                return_raw_order=bool(geometry_weights) and canonical,
                                **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
+                             return_raw_order=named_angle and canonical,
                              **ds_kw)
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
           f"depth_source={cfg['depth_source']} | kpt_order={cfg['kpt_order']}")
@@ -79,6 +85,7 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
                          max_objects=cfg["max_objects"], **cfg.get("model_options", {})).to(device)
     has_bbox = hasattr(model, "bbox_head")
     has_height = hasattr(model, "height_head")
+    midpoint_output = hasattr(model, "midpoint_head")
     near_range = cfg.get("near_depth_range")
     if entrance_settings is not None and near_range is not None:
         raise ValueError("The entrance-only experiment uses uniformly weighted full-image depth")
@@ -121,6 +128,8 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
         t0 = time.time()
         if sampler_rng is not None:
             sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)
+        if augmentation is not None:
+            augmentation.epoch.fill_(epoch)
         model.train()
         use_det = epoch >= detection_start
         extra_batches = external_signal.batches(epoch) if external_signal is not None and epoch >= external_start else None
@@ -159,12 +168,12 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
                 if geometry_weights:
-                    points = out["keypoints_reg"]
-                    if "raw_order" in batch:
+                    points = out["midpoints_reg"] if midpoint_output else out["keypoints_reg"]
+                    if "raw_order" in batch and not midpoint_output:
                         points = to_raw_order(points, batch["raw_order"])
                     targets = batch.get("raw_keypoints", batch["keypoints"])
                     terms = geometry_losses(points, targets, batch["obj_mask"], geometry_weights,
-                                            angle_vector=out.get("angle_vector"))
+                                            angle_vector=out.get("angle_vector"), midpoint_output=midpoint_output)
                     for key, term in terms.items():
                         loss = loss + geometry_weights[key] * term
                         agg[f"geometry_{key}"] += term.item()
@@ -190,7 +199,7 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
         row = {k: agg[k] / max(n, 1) for k in agg}
         val = evaluate_model(model, val_ds, device, num_workers=cfg["num_workers"],
                              include_test_metrics=epoch_hook is not None,
-                             final_breakdown=epoch_hook is not None)
+                             final_breakdown=epoch_hook is not None, named_angle=named_angle)
         sec = time.time() - t0
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
               + (f" entrance {row['depth_entrance']:.3f}" if entrance_settings is not None else "")
@@ -198,7 +207,8 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
               + (f" iou {row['iou']:.3f}" if use_det and has_bbox else "")
               + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
               + (f" IoU {val['mean_iou']:.3f}" if has_bbox else "")
-              + f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f} | {sec:.0f}s", flush=True)
+              + (f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f}" if not midpoint_output else "")
+              + f" | {sec:.0f}s", flush=True)
         log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"] if has_bbox else None,
                         row["iou"] if has_bbox else None, row["kpt"], row["light"],
                         row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]

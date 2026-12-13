@@ -111,7 +111,7 @@ def select(history, reference):
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
                model_options=None, near_depth_range=None, entrance_depth_settings=None, encoder_name=None,
                geometry_weights=None, external_signal=None, detection_start_epoch=None,
-               external_signal_start_epoch=None):
+               external_signal_start_epoch=None, augmentation_profile=None, named_angle=False):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -140,6 +140,10 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
         cfg["detection_start_epoch"] = detection_start_epoch
     if external_signal_start_epoch is not None:
         cfg["external_signal_start_epoch"] = external_signal_start_epoch
+    if augmentation_profile is not None:
+        cfg["augmentation_profile"] = augmentation_profile
+    if named_angle:
+        cfg["named_angle"] = True
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -170,7 +174,7 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
 
 
 def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None,
-             model_options=None, entrance_breakdown=False, angle_length_breakdown=False):
+             model_options=None, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False):
     output_root = output_root or RESULTS
     if reference is None:
         reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
@@ -208,7 +212,7 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
             temporary.replace(selected)
         result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True,
                                model_options=model_options, entrance_breakdown=entrance_breakdown,
-                               angle_length_breakdown=angle_length_breakdown)
+                               angle_length_breakdown=angle_length_breakdown, named_angle=named_angle)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",

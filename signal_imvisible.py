@@ -76,9 +76,10 @@ def external_inputs(data_root, final_rows):
 
 
 class SignalBatchSampler:
-    def __init__(self, dataset, steps, seed):
+    def __init__(self, dataset, steps, seed, *, version=2):
         self.steps = steps
         self.seed = seed
+        self.version = version
         self.epoch = 0
         self.indices = {label: [i for i, row in enumerate(dataset.records) if row["light"] == label]
                         for label in TRAIN_COUNTS}
@@ -87,19 +88,22 @@ class SignalBatchSampler:
         rng = random.Random(self.seed * 1000 + self.epoch)
         no_light_rng = random.Random(f"{self.seed}:{self.epoch}:No-Light")
         for _ in range(self.steps):
-            # Retain half of V1's Red and Green draws at every update.
-            red = rng.sample(self.indices["Red"], V1_PER_CLASS)[:EXTERNAL_PER_CLASS["Red"]]
-            green = rng.sample(self.indices["Green"], V1_PER_CLASS)[:EXTERNAL_PER_CLASS["Green"]]
-            no_light = no_light_rng.sample(self.indices["No-Light"], EXTERNAL_PER_CLASS["No-Light"])
-            yield red + green + no_light
+            red = rng.sample(self.indices["Red"], V1_PER_CLASS)
+            green = rng.sample(self.indices["Green"], V1_PER_CLASS)
+            if self.version == 1:
+                yield red + green
+            else:
+                # Retain half of V1's Red and Green draws at every update.
+                no_light = no_light_rng.sample(self.indices["No-Light"], EXTERNAL_PER_CLASS["No-Light"])
+                yield red[:EXTERNAL_PER_CLASS["Red"]] + green[:EXTERNAL_PER_CLASS["Green"]] + no_light
 
     def __len__(self):
         return self.steps
 
 
 class ExternalSignalTraining:
-    def __init__(self, dataset, steps, seed, *, num_workers=2):
-        self.sampler = SignalBatchSampler(dataset, steps, seed)
+    def __init__(self, dataset, steps, seed, *, num_workers=2, version=2):
+        self.sampler = SignalBatchSampler(dataset, steps, seed, version=version)
         self.loader = DataLoader(dataset, batch_sampler=self.sampler, num_workers=num_workers,
                                  persistent_workers=num_workers > 0, generator=torch.Generator().manual_seed(seed))
 

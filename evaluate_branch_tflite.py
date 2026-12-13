@@ -21,7 +21,7 @@ from export_branch_tflite import CONDITIONS, EXPERIMENTS, FORMATS, ROOT, digest,
 DATASET_KEYS = ("image", "depth", "depth_mask", "bbox", "obj_mask", "keypoints", "light", "height_cm")
 EXTERNAL_COUNTS = {"No-Light": 420, "Green": 380, "Red": 244}
 GEOMETRY_REF = "2026-12-07-angle-native-geometry-v1"
-INTEGRATED_V3 = "integrated_multitask_v3/"
+FULL_EVALUATOR_RUNS = ("integrated_multitask_v3/", "integrated_search/")
 OUT_NAMES = {"keypoints": "keypoints_reg", "midpoints": "midpoints_reg"}
 SAMPLES = 1074
 _worker = {}
@@ -281,7 +281,7 @@ def matches_filters(row, args):
 
 
 def has_external_test(run):
-    return run.startswith(("signal_imvisible_", "integrated_multitask_v1/", "integrated_multitask_v2/", INTEGRATED_V3))
+    return run.startswith(("signal_imvisible_", "integrated_multitask_v1/", "integrated_multitask_v2/", *FULL_EVALUATOR_RUNS))
 
 
 def jobs_for(args, identity, source, output):
@@ -317,9 +317,10 @@ def run_job(job):
         order = job.condition.split("/")[1]
         model = TFLiteModel(job.model, job.outputs, order)
         data = CachedDataset(_worker["arrays"], order)
-        if job.run.startswith(INTEGRATED_V3):
+        if job.run.startswith(FULL_EVALUATOR_RUNS):
             result = _worker["evaluate_integrated"](model, data, device="cpu", batch_size=4, num_workers=0,
-                                                    final_breakdown=True, angle_length_breakdown=True)
+                                                    final_breakdown=True, angle_length_breakdown=True,
+                                                    named_angle=job.run.startswith("integrated_search/runs/"))
         else:
             result = _worker["evaluate"](model, data, device="cpu", batch_size=4, num_workers=0,
                                          final_breakdown=True, geometry_breakdown=True)
@@ -420,7 +421,7 @@ def main():
     identity = prepare_cache(args.data_root, cache, include_external=include_external)
     evaluator_directory = stage_geometry_evaluator(cache)
     identity["evaluator_sha256"] = [digest(path) for path in sorted(evaluator_directory.glob("*.py"))]
-    if any(row["run"].startswith(INTEGRATED_V3) and matches_filters(row, args)
+    if any(row["run"].startswith(FULL_EVALUATOR_RUNS) and matches_filters(row, args)
            for row in read_rows(source / "summary.csv")):
         identity["integrated_evaluator_sha256"] = digest(ROOT / "evaluate_v3.py")
     identity["evaluation_source_sha256"] = digest(Path(__file__).resolve())
