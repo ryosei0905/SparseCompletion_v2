@@ -1,4 +1,8 @@
-# 統合モデルの組み合わせ探索 / Integrated model search
+# 統合モデルの組み合わせ探索 V1 / Integrated model search V1
+
+**① 全項目を総合スコアで順位付け。**
+
+Policy 1 ranks every factor by the aggregate score.
 
 [日本語](#比較設計) · [English](#search-design)
 
