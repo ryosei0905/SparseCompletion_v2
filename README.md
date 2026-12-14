@@ -1,4 +1,28 @@
-# bboxとカメラ高さの補助タスク検証 / Bounding box and camera height ablation
+# main-onlyの距離帯別RMSE比較 / Zoned RMSE against main-only
+
+## 距離帯別RMSEの追加 / Zoned RMSE ablation
+
+旧V19と同じ `SoftDelta + 0.25 × 帯別RMSE` を、bbox・高さなしのmain-onlyで検証する。帯は0.5～5 m、5～10 m、10～20 m（それぞれ下端を含み、上端を除く）。画像ごとに対象画素のある帯のRMSEを等重みで平均し、対象画素のある画像間で平均する。欠損値は深度教師の有効マスクで除外する。
+
+| 教師条件 | 対照 | 追加損失の教師 |
+|---|---|---|
+| GT/raw | マスク修正済みmain-onlyを再利用 | 有効なセンサ深度 |
+| GT/canonical | マスク修正済みmain-onlyをこのブランチで先に学習 | 有効なセンサ深度 |
+| pseudo/raw・pseudo/canonical | 既存の各main-onlyを再利用 | 教師がある画像の擬似深度 |
+
+Pseudoは元の学習でもセンサ深度マスクを使わず、テスト評価は0.5 m未満を除外するため、保存済みのPseudo対照を再利用できる。GT条件は旧V19と同じ損失で、Pseudo条件は同じ式を擬似深度に適用する追加比較。いずれも対照と同じfinal分割・4点回帰・EfficientNet-B0・標準デコーダー・深度を最初の5エポックのみ学ぶ設定で実施する。各構成はseed 42・43・44を100エポック、FP32、バッチ32。採用重みは共通の検証総合スコアで選ぶ。
+
+```powershell
+.\START_DEPTH_ZONED_RMSE.cmd --verify --condition all
+.\START_DEPTH_ZONED_RMSE.cmd
+.\START_DEPTH_ZONED_RMSE.cmd --condition gt/canonical pseudo/raw pseudo/canonical
+.\START_DEPTH_ZONED_RMSE.cmd --condition all
+```
+
+引数なしはGT/raw。`--verify` は入力・各条件の対照・学習数の確認用。初回の全4条件では新規候補4構成とGT/canonicalの対照1構成、計15 seed分の学習になる。結果は主リポジトリの `.local/depth_zoned_rmse_v1/<条件>/` に保存する。`comparison.csv` と `comparison.json` に、同じseedの結果と差（帯別RMSEあり−対照）を出す。中断後は同じコマンドで再開できる。
+
+This study adds V19's image- and band-balanced RMSE to the matched main-only model at weight 0.25. GT conditions use valid sensor depths and pseudo conditions use the existing pseudo-depth teachers. The original pseudo controls remain comparable because sensor masks are unused for pseudo supervision and sub-0.5 m sensor values are excluded from test metrics. For GT/canonical, the launcher trains a corrected-mask control before the treatment. Every condition keeps the same data splits, architecture, seeds, precision and checkpoint-selection rule.
+
 
 
 ## 深度欠損マスクの比較 / Missing-depth mask study

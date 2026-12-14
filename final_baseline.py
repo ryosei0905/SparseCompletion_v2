@@ -108,7 +108,8 @@ def select(history, reference):
                key=lambda row: (score(row, reference), -row["epoch"]))
 
 
-def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw", model_options=None):
+def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
+               model_options=None, depth_zones_weight=0.0):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -123,6 +124,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
            "log_dir": str(folder)}
     if model_options is not None:
         cfg["model_options"] = model_options
+    if depth_zones_weight:
+        cfg["depth_zones_weight"] = depth_zones_weight
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -279,8 +282,8 @@ def prepare_teachers(rows, snapshot):
                          "calibration_sha256": digest(teacher_dir / "_calib_log.json")})
 
 
-def verify_teachers(rows, snapshot):
-    coverage = read_json(GRID / "teacher_coverage.json")
+def verify_teachers(rows, snapshot, *, grid=None):
+    coverage = read_json((grid or GRID) / "teacher_coverage.json")
     if coverage["snapshot"] != snapshot.name:
         raise ValueError("The cached teachers use a different model revision")
     hashes = coverage["labels_sha256"]

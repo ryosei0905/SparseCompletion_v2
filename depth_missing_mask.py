@@ -12,26 +12,36 @@ from aux_ablation import COMPARISON_METRICS, VARIANTS
 import final_baseline as baseline
 
 CONDITION = "gt/raw"
+ORIGINAL_CONTROL = "auxiliary_task_ablation_v1/main-only/gt_raw"
+DEPTH_MASK = "finite_sensor_value_before_clipping"
 MODEL_OPTIONS = VARIANTS["main-only"]
 PROTOCOL_SETTINGS = dict(depth_source="gt", kpt_order="raw", model_options=MODEL_OPTIONS)
 
 
-def check_control(local, rows, dataset):
-    folder = local / "auxiliary_task_ablation_v1/main-only/gt_raw"
+def check_control(local, rows, dataset, *, control_run=ORIGINAL_CONTROL, condition=CONDITION,
+                  depth_mask=None, teacher_hash=None, source_reader=None):
+    folder = local / control_run
     protocol = baseline.read_json(folder / "protocol.json")
+    source, order = condition.split("/")
     expected = dict(dataset=dataset, seeds=list(baseline.SEEDS), epochs=baseline.EPOCHS, precision="FP32",
                     batch_size=baseline.BASE_CFG["batch_size"], torch_version=str(torch.__version__),
-                    effective_csv_sha256=sha256(baseline.csv_data(rows)).hexdigest(), **PROTOCOL_SETTINGS)
+                    effective_csv_sha256=sha256(baseline.csv_data(rows)).hexdigest(),
+                    model_options=MODEL_OPTIONS, depth_source=source, kpt_order=order)
+    if teacher_hash is not None:
+        expected["teacher_coverage_sha256"] = teacher_hash
+    if depth_mask is not None:
+        expected["depth_mask"] = depth_mask
     if any(protocol.get(key) != value for key, value in expected.items()):
         raise ValueError("Saved main-only control uses a different dataset or training protocol")
     if baseline.digest(folder / "final_dataset.csv") != expected["effective_csv_sha256"]:
         raise ValueError("The main-only control manifest was modified")
 
     for name, expected_hash in protocol["source_sha256"].items():
-        if name == "dataset.py":
+        if name == "dataset.py" and depth_mask is None:
             continue
         # The training sources match with either of Git's Windows newline conventions.
-        source = (baseline.ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+        data = source_reader(name) if source_reader else (baseline.ROOT / name).read_bytes()
+        source = data.replace(b"\r\n", b"\n")
         if expected_hash not in {sha256(source).hexdigest(), sha256(source.replace(b"\n", b"\r\n")).hexdigest()}:
             raise ValueError(f"Training source differs from the saved control: {name}")
 
@@ -43,11 +53,12 @@ def check_control(local, rows, dataset):
             or reference_hash != protocol["reference_lock_sha256"]
             or lock["reference_validation_mean"] != baseline.read_json(reference)["reference_validation_mean"]):
         raise ValueError("The main-only control has a different validation reference")
-    metrics = baseline.checked_test_results(folder, CONDITION, lock)
+    metrics = baseline.checked_test_results(folder, condition, lock)
     return metrics, lock["reference_validation_mean"], reference_hash, baseline.digest(selection)
 
 
-def write_comparison(output, control, corrected, reference_hash, control_hash):
+def write_comparison(output, control, corrected, reference_hash, control_hash, *,
+                     control_run=ORIGINAL_CONTROL, treatment="corrected", condition=CONDITION):
     metrics = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE")
     rows = []
     summary = {}
@@ -55,22 +66,23 @@ def write_comparison(output, control, corrected, reference_hash, control_hash):
         if original["seed"] != changed["seed"]:
             raise ValueError("Control and corrected results use different seeds")
         row = dict(seed=int(changed["seed"]), control_epoch=int(original["selected_epoch"]),
-                   corrected_epoch=int(changed["selected_epoch"]))
+                   **{f"{treatment}_epoch": int(changed["selected_epoch"])})
         for metric in metrics:
             control_value, corrected_value = float(original[metric]), float(changed[metric])
-            row.update({f"control_{metric}": control_value, f"corrected_{metric}": corrected_value,
+            row.update({f"control_{metric}": control_value, f"{treatment}_{metric}": corrected_value,
                         f"delta_{metric}": corrected_value - control_value})
         rows.append(row)
     for metric in metrics:
         deltas = [row[f"delta_{metric}"] for row in rows]
         summary[metric] = dict(control=mean(row[f"control_{metric}"] for row in rows),
-                               corrected=mean(row[f"corrected_{metric}"] for row in rows),
-                               paired_delta_mean=mean(deltas), paired_delta_sd=stdev(deltas))
+                               paired_delta_mean=mean(deltas), paired_delta_sd=stdev(deltas),
+                               **{treatment: mean(row[f"{treatment}_{metric}"] for row in rows)})
     temporary = output / "comparison.csv.tmp"
     temporary.write_bytes(baseline.csv_data(rows))
     temporary.replace(output / "comparison.csv")
     baseline.write_json(output / "comparison.json", dict(
-        condition=CONDITION, delta="corrected_minus_control", control="auxiliary_task_ablation_v1/main-only",
+        condition=condition, delta=f"{treatment}_minus_control",
+        control=control_run.removesuffix("/" + condition.replace("/", "_")),
         dataset_id=baseline.DATASET_ID, test_images=baseline.SPLIT_SIZES["test"],
         reference_lock_sha256=reference_hash, control_selection_sha256=control_hash, metrics=summary))
 
@@ -106,7 +118,7 @@ def main():
         csv_path = baseline.prepare_run(
             output, rows, dataset, extra_sources=("aux_ablation.py", "depth_missing_mask.py"),
             **PROTOCOL_SETTINGS, reference_lock_sha256=reference_hash, control_selection_sha256=control_hash,
-            depth_mask="finite_sensor_value_before_clipping",
+            depth_mask=DEPTH_MASK,
         )
         selection = output / "selection_lock.json"
         if not (output / "test_summary.json").is_file():

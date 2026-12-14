@@ -31,6 +31,7 @@ from torch.utils.data import DataLoader
 from dataset import CrossingDataset, collate_fn
 from model import MultiTaskNet
 from loss import SILogLoss, SoftDeltaLoss
+from zoned_depth_loss import zoned_rmse_for_batch
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
 from evaluate_v3 import evaluate_model, evaluate_ckpt, print_table
@@ -47,6 +48,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
+    zones_weight = cfg.get("depth_zones_weight", 0.0)
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
@@ -89,7 +91,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
     log_w = csv.writer(log_f)
     if not start:
         log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"]
+                       + (["depth_zones"] if zones_weight else []))
 
     history = []
     metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
@@ -102,6 +105,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
         model.train()
         use_det = epoch >= cfg["detection_start_epoch"]
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
+        if zones_weight:
+            agg["depth_zones"] = 0.0
         n = 0
         for batch in dl:
             for k in batch:
@@ -115,6 +120,10 @@ def train(cfg, *, resume=None, epoch_hook=None):
                 l_depth, _, _ = depth_loss_fn(depth_fn, out["depth"], batch, w_teacher=0.0)
             loss = cfg["w_depth"] * l_depth
             agg["depth"] += float(l_depth.detach())
+            if zones_weight:
+                zoned_loss = zoned_rmse_for_batch(out["depth"], batch, use_teacher=use_teacher)
+                loss = loss + zones_weight * zoned_loss
+                agg["depth_zones"] += float(zoned_loss.detach())
 
             if use_det:
                 l_obj, l_bbox, l_kpt, l_light, _, _, iou = detection_loss(
@@ -148,7 +157,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
         log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"] if has_bbox else None,
                         row["iou"] if has_bbox else None, row["kpt"], row["light"],
                         row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
-                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)])
+                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)]
+                       + ([row["depth_zones"]] if zones_weight else []))
         log_f.flush()
         if epoch_hook is not None:
             epoch_hook(epoch + 1, model, opt, sched, val, row, sec)
