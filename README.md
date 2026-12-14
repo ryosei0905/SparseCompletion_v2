@@ -1,52 +1,22 @@
-# main-onlyの距離帯別RMSE比較 / Zoned RMSE against main-only
+# 指定のmain-onlyと距離帯別RMSEを比較 / Zoned RMSE against the original main-only
 
-## 距離帯別RMSEの追加 / Zoned RMSE ablation
+対照は `2026-12-01-auxiliary-task-ablation-v1` のbbox・高さなし `main-only`（GT/raw、GT/canonical、Pseudo/raw、Pseudo/canonical）。各条件の保存済み対照を再利用する。センサ深度マスクは指定ブランチの学習時と同じ実装を使う。
 
-旧V19と同じ `SoftDelta + 0.25 × 帯別RMSE` を、bbox・高さなしのmain-onlyで検証する。帯は0.5～5 m、5～10 m、10～20 m（それぞれ下端を含み、上端を除く）。画像ごとに対象画素のある帯のRMSEを等重みで平均し、対象画素のある画像間で平均する。欠損値は深度教師の有効マスクで除外する。
+学習で変更するのは `SoftDelta + 0.25 × 帯別RMSE` の追加項だけ。0.5～5 m、5～10 m、10～20 m（下端を含み上端を除く）について、有効な画素のある帯のRMSEを画像ごとに等重みで平均し、対象画素のある画像間で平均する。GTではセンサ深度、Pseudoでは既存の擬似深度だけを教師にする。
 
-| 教師条件 | 対照 | 追加損失の教師 |
-|---|---|---|
-| GT/raw | マスク修正済みmain-onlyを再利用 | 有効なセンサ深度 |
-| GT/canonical | マスク修正済みmain-onlyをこのブランチで先に学習 | 有効なセンサ深度 |
-| pseudo/raw・pseudo/canonical | 既存の各main-onlyを再利用 | 教師がある画像の擬似深度 |
-
-Pseudoは元の学習でもセンサ深度マスクを使わず、テスト評価は0.5 m未満を除外するため、保存済みのPseudo対照を再利用できる。GT条件は旧V19と同じ損失で、Pseudo条件は同じ式を擬似深度に適用する追加比較。いずれも対照と同じfinal分割・4点回帰・EfficientNet-B0・標準デコーダー・深度を最初の5エポックのみ学ぶ設定で実施する。各構成はseed 42・43・44を100エポック、FP32、バッチ32。採用重みは共通の検証総合スコアで選ぶ。
+同じfinal分割、4点回帰、EfficientNet-B0、標準デコーダー、最初の5エポックの深度のみの学習を使う。各条件はseed 42・43・44で各100エポック、FP32、バッチ32。採用重みは元の対照と同じ検証総合スコアで選ぶ。
 
 ```powershell
 .\START_DEPTH_ZONED_RMSE.cmd --verify --condition all
-.\START_DEPTH_ZONED_RMSE.cmd
-.\START_DEPTH_ZONED_RMSE.cmd --condition gt/canonical pseudo/raw pseudo/canonical
 .\START_DEPTH_ZONED_RMSE.cmd --condition all
+.\START_DEPTH_ZONED_RMSE.cmd --condition gt/raw pseudo/raw
 ```
 
-引数なしはGT/raw。`--verify` は入力・各条件の対照・学習数の確認用。初回の全4条件では新規候補4構成とGT/canonicalの対照1構成、計15 seed分の学習になる。結果は主リポジトリの `.local/depth_zoned_rmse_v1/<条件>/` に保存する。`comparison.csv` と `comparison.json` に、同じseedの結果と差（帯別RMSEあり−対照）を出す。中断後は同じコマンドで再開できる。
+引数なしではGT/rawを学習する。全4条件の新規学習は12 seed分。`--verify` で対照のコード、データ、採用重みを照合する。中断後は同じ起動引数で再開できる。各条件の `.local/depth_zoned_rmse_main_only_v1/<条件>/comparison.csv` と `comparison.json` にseed別の差と3 seed平均を出力する。
 
-This study adds V19's image- and band-balanced RMSE to the matched main-only model at weight 0.25. GT conditions use valid sensor depths and pseudo conditions use the existing pseudo-depth teachers. The original pseudo controls remain comparable because sensor masks are unused for pseudo supervision and sub-0.5 m sensor values are excluded from test metrics. For GT/canonical, the launcher trains a corrected-mask control before the treatment. Every condition keeps the same data splits, architecture, seeds, precision and checkpoint-selection rule.
+The paired controls are the four archived main-only conditions from the auxiliary-task ablation. The original sensor mask, dataset and checkpoint selection are shared with the treatments. The only training change is the extra V19-style zoned RMSE term at weight 0.25. Pseudo conditions apply both depth losses to the existing pseudo labels. The output directory is separate from the earlier corrected-mask experiment.
 
-
-
-## 深度欠損マスクの比較 / Missing-depth mask study
-
-対照は補助タスクの比較ブランチの **main-only / GT/raw**。目的は、欠損を表すセンサ値0が深度損失に入る影響を、同一条件で切り分けること。センサ値の範囲と有限性をクリップ前に判定する。0や負値、20 m以上、NaN、無限大は深度教師から除外する。
-
-4点座標回帰、信号識別、物体有無、単眼深度、EfficientNet-B0、標準デコーダー、初回5エポックの深度のみの学習、SoftDeltaLoss、GT/rawを対照と揃える。bbox・高さのヘッド、画像拡張、外部信号学習、直接角度ヘッドは使わない。finalの同じ分割でseed 42・43・44を各100エポック、FP32、自前バッチ32で学習し、従来の検証総合スコアで重みを選ぶ。
-
-| 対照のテスト値（3 seed平均） | 値 |
-|---|---:|
-| 2点角度MAE | 13.534° |
-| 2～5 m RMSE | 0.745 m |
-| 信号macro F1 | 0.906 |
-
-```powershell
-.\START_DEPTH_MISSING_MASK.cmd --verify
-.\START_DEPTH_MISSING_MASK.cmd
-```
-
-保存先は主リポジトリの `.local/depth_missing_mask_v1/gt_raw/`。中断後は同じコマンドで再開する。`comparison.csv` と `comparison.json` に、seed別の対照・修正版・差、および3 seed平均を出力する。差は修正版−対照。角度は同じ2点由来の指標で、深度は2～5 mと他の距離帯、信号はmacro F1とクラス別指標を比較する。
-
-The archived main-only GT/raw model from the auxiliary-task ablation is the paired control. The only training change is to compute the validity mask from the original sensor values before clipping. The current condition uses the same final split, baseline architecture, three seeds, 100 epochs, FP32 and aggregate validation score. Run with --verify to check the archived control and inputs. The comparison reports corrected minus control for each metric.
-
-
+# bboxとカメラ高さの補助タスク検証 / Bounding box and camera height ablation
 
 [日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
