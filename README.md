@@ -42,9 +42,9 @@ The equal-update comparison measures the effect of pairing views at a fixed budg
 
 ## 実行 / Usage
 
-引数なしはGT/rawの拡張3条件を各3 seedで学習し、保存済み `main-only` を比較表に載せる。`--verify` は保存済み対照と件数を確認する。中断したら同じコマンドで再開する。
+引数なしはGT/rawの `paired-full` を3 seedで学習し、保存済み `main-only` を比較表に載せる。更新回数をそろえた追加比較を行う場合は `--profile random-flip paired-matched-updates` を選ぶ。`--profile all` は拡張3条件を選ぶ。`--verify` は保存済み対照と件数を確認する。中断したら同じコマンドで再開する。
 
-The default runs all three GT/raw augmentation profiles. Select multiple profiles or conditions in one command. Re-run the same command to resume.
+The default trains the GT/raw full-pair profile and reports it alongside the archived main-only control. Select both random flipping and matched-update pairs for the additional equal-update comparison. Use `--profile all` to train all three augmentation profiles. Re-run the same command to resume.
 
 ```powershell
 .\START_AUGMENTATION.cmd --verify

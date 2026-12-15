@@ -96,12 +96,12 @@ def main():
         default = baseline.WORKSPACE.parent / "SparseCompletion_data"
     parser.add_argument("--data-root", type=Path, default=default)
     parser.add_argument("--profile", nargs="+", action="extend", choices=(*STUDY_PROFILES, "all"),
-                        default=None, help="Default: all three augmentation profiles")
+                        help="Default: paired-full")
     parser.add_argument("--condition", nargs="+", action="extend", type=str.lower,
                         choices=(*baseline.CONDITIONS, "all"), help="Default: gt/raw")
     parser.add_argument("--verify", action="store_true", help="Check existing inputs and control runs without training")
     args = parser.parse_args()
-    requested_profiles = args.profile or ("all",)
+    requested_profiles = args.profile or (PAIRED_FULL,)
     requested_conditions = args.condition or ("gt/raw",)
     profiles = tuple(p for p in STUDY_PROFILES if "all" in requested_profiles or p in requested_profiles)
     conditions = tuple(c for c in baseline.CONDITIONS if "all" in requested_conditions or c in requested_conditions)
