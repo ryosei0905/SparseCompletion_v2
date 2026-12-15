@@ -1,5 +1,47 @@
 # 4点座標と直接角度ヘッド V2 / Four points with an independent angle head V2
 
+## 日本語 / Japanese
+
+### 目的
+
+4点と角度損失を保ったまま、直接角度ヘッドを追加する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_ANGLE_FOUR_POINT.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | four-point-direct | 本学習 / Trained | 11.677 | 9.019 | 0.7369 | 0.8908 | 2.7507 |
+
+### 考察
+
+GT/rawではV1の角度損失構成13.082°に対し11.677°に改善。信号macro F1は0.8923から0.8908に小幅低下した。
+
+## English
+
+### Objective
+
+Add an independent angle head to four-point regression with angle loss.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_ANGLE_FOUR_POINT.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw.
+
+### Discussion
+
+Against V1 with angle loss, GT/raw point-angle MAE fell from 13.082° to 11.677° and signal macro F1 moved from 0.8923 to 0.8908.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#比較設計) · [English](#experiment-design)
 
 ## 比較設計
@@ -140,7 +182,7 @@ Compare angle supervision and outputs on the [main-only control](https://github.
 
 ### Results
 
-Results under the unified setup are pending. Comparisons and selected weights will be written to `.local/angle_four_point_main_only_v1/`. The results with bbox and camera height are available in [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height).
+GT/raw and Pseudo/raw were evaluated. Comparisons and selected weights are stored in `.local/angle_four_point_main_only_v1/`. The results with bbox and camera height are available in [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height).
 
 ### Interpretation
 
