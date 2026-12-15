@@ -1,5 +1,48 @@
 # 近距離深度の損失重み検証 / Near-range depth loss weighting
 
+## 日本語 / Japanese
+
+### 目的
+
+近距離の深度損失に重みを付ける効果を測る。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_DEPTH_NEAR_RANGE.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw, pseudo/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | near-2x | 本学習 / Trained | 13.210 | — | 0.6947 | 0.9022 | 2.7751 |
+| pseudo/raw | near-2x | 本学習 / Trained | 9.608 | — | 1.3853 | 0.9381 | 2.2700 |
+
+### 考察
+
+GT/rawの2～5 m RMSEは0.7453 mから0.6947 mへ、2点角度MAEは13.534°から13.210°へ改善。信号macro F1は小幅に低下した。
+
+## English
+
+### Objective
+
+Measure the effect of weighting near-depth supervision.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_DEPTH_NEAR_RANGE.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw, pseudo/raw.
+
+### Discussion
+
+GT/raw near-depth RMSE improved from 0.7453 m to 0.6947 m and angle MAE from 13.534° to 13.210°. Macro F1 declined slightly.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#近距離実験の学習手順) | [English](#near-range-training-instructions)
 
 ## 近距離実験の学習手順
