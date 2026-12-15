@@ -130,7 +130,7 @@ Verification is read-only. With no arguments, the launcher runs the full compari
 
 Run `START_DEPTH_NEAR_RANGE.cmd` to train all four conditions, or pass one or more names with `--condition`, such as `--condition gt/raw pseudo/raw`. Add `--verify` to check inputs and archived controls without training. Rerun the same command to resume. Set `SPARSECOMPLETION_PYTHON` to override the existing training environment, or pass `--data-root <path>` to override the dataset location.
 
-Results are saved in one folder per condition under `.local/depth_near_range_v1`. The paired comparison includes distance-band depth errors, axial angle error, per-class signal metrics and entrance diagnostics. For canonical entrance diagnostics, match the canonical prediction slots back to named points using the test annotation order. The archived GT/raw control recorded **13.534°** angle MAE, **0.745 m** near-range RMSE and **0.9057** signal macro F1. Weighted-run results are pending.
+Results are saved in one folder per condition under `.local/depth_near_range_v1`. The paired comparison includes distance-band depth errors, axial angle error, per-class signal metrics and entrance diagnostics. For canonical entrance diagnostics, match the canonical prediction slots back to named points using the test annotation order. The archived GT/raw control recorded **13.534°** angle MAE, **0.745 m** near-range RMSE and **0.9057** signal macro F1. GT/raw and Pseudo/raw results are available in the corresponding depth-study README.
 
 ## 比較に用いる補助タスク検証 / Control experiment
 
