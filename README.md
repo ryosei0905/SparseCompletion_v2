@@ -40,6 +40,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [深度欠損マスク / Missing-depth mask](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-missing-mask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_MISSING_MASK.cmd |
 | [統合探索 V3（修正マスク・総合順位） / Integrated search V3 (corrected mask, overall ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v3#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
 | [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
+| [統合モデルの軽量化比較 / Integrated mobile model comparison](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#実行方法--usage) | START_INTEGRATED.cmd |
 | [ImVisible信号識別 v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#学習手順) | START_SIGNAL_IMVISIBLE.cmd |
 
 起動コマンドは切り替えたブランチで実行します。学習中の切り替えは避け、中断した場合は同じブランチ・同じコマンドで再開してください。
@@ -182,12 +183,19 @@ The table contains three-seed GT/raw means on the 1,074-image final test set. Ot
 | [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | 225dc4fbfc54de6f1c47 (imvisible-v2 / four-point-direct / near-2x) | 8.110 | 6.473 | 0.7331 | 0.9352 |
 | [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | be08ed204bff53cf5c09 (imvisible-v1 / midpoint-direct / uniform) | 8.741 | 6.691 | 0.7359 | 0.9332 |
 | [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | 3498d9f58b24f939cd76 (none / grid-direct / entrance) | 8.794 | 6.529 | 0.7483 | 0.9330 |
+| [統合モデルの軽量化比較 / Integrated mobile model comparison](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#結果) | MobileOne-S0 / standard | 9.084 | 7.046 | 0.7240 | 0.9092 |
+| [統合モデルの軽量化比較 / Integrated mobile model comparison](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#結果) | EfficientNet-B0 / lightweight | 8.295 | 6.334 | 0.6900 | 0.9342 |
+| [統合モデルの軽量化比較 / Integrated mobile model comparison](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#結果) | MobileOne-S0 / lightweight | 9.181 | 7.281 | 0.7530 | 0.9195 |
 
 [ImVisible信号識別v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#結果) のGT/rawは3 seedで評価済み。v2の分離方式と比較し、自前のGreen適合率は89.74%→93.86%、再現率は83.33%→82.54%、macro F1は0.9111→0.9151。ImVisibleのmacro F1は0.9008→0.9012、Red再現率は88.66%→85.25%だった。自前の2点角度・2～5 m深度は平均でほぼ同じ。外部Red再現率とseed間差を踏まえ、統合候補ではv2の分離方式を維持する。
 
 Signal V3 completed GT/raw evaluation. Against V2, in-house Green precision improved from 89.74% to 93.86% while recall changed from 83.33% to 82.54%. ImVisible macro F1 remained near 0.901 and Red recall declined from 88.66% to 85.25%. Near-range depth and point-angle MAE were essentially unchanged on average. The existing integration candidate retains the V2 separate pass.
 
 ### 考察 / Interpretation
+
+共通1位を対照にしたエンコーダー・デコーダー比較では、EfficientNet-B0と軽量デコーダーの構成で推論パラメータが30.9%減り、2〜5 m RMSEが0.7331 mから0.6900 mに改善した。2点角度MAEは8.110°から8.295°、自前信号macro F1は0.9352から0.9342、ImVisible macro F1は0.9247から0.9200。GT/raw・各3 seedのPyTorch評価。新規構成の学習済みTFLite評価は未実施。
+
+With the shared Integrated V3/V4 winner as the control, retaining EfficientNet-B0 and using the lightweight decoder reduced inference parameters by 30.9% and improved the 2–5 m RMSE from 0.7331 m to 0.6900 m. Two-point angle MAE changed from 8.110° to 8.295°. In-house signal macro F1 changed from 0.9352 to 0.9342, and ImVisible macro F1 from 0.9247 to 0.9200. These are three-seed GT/raw PyTorch test means. Evaluation of the newly trained TFLite exports is pending.
 
 GT/rawの近距離重み付けは、元のmain-onlyに対し2～5 m RMSEを0.7453 mから0.6947 mに改善した。欠損マスクの単独変更は、2点角度MAEを13.534°から10.081°、信号macro F1を0.9057から0.9389に改善した。統合の修正マスク条件は修正マスクの対照と比較する。
 
