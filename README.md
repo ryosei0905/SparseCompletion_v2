@@ -25,11 +25,40 @@ ImVisibleを信号学習に加える際、外部画像を自前画像と同じ�
 
 ### 結果
 
-本学習・評価は未実施。4教師条件の照合を実行済み。実画像32＋16枚とFP32によるGPUの順伝播・逆伝播、およびBatchNormの2経路を確認した。評価では自前 `final` 1,074枚とImVisible 1,044枚を分け、モデル別・seed別・クラス別に記録する。各条件の `comparison.csv` は共通 `main-only` との差、`vs_separate/comparison.csv` は混合方式と分離方式の差、`signal_comparison.json` は両テスト集合での信号指標と混同行列を含む。
+**GT/rawの3 seed（42・43・44）を各100エポック実行し、テスト評価まで完了。** 検証で選んだエポックはv2が81・93・84、v3が80・72・76。ほかの3教師条件は未評価。以下は自前final 1,074枚と目視済みImVisible 1,044枚での3 seed平均。角度・深度は自前テストで評価した。
+
+| 構成 / Configuration | 自前・信号macro F1 ↑ | ImVisible・信号macro F1 ↑ | 2点角度MAE (°) ↓ | 2–5 m深度RMSE (m) ↓ | 全深度RMSE (m) ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| main-only | 0.9057 | 0.5419 | 13.534 | 0.7453 | 2.7648 |
+| v2 分離 | 0.9111 | 0.9008 | 13.611 | 0.7338 | 2.7508 |
+| v3 混合 | 0.9151 | 0.9012 | 13.603 | 0.7340 | 2.7716 |
+
+| テスト / Test | クラス / Class | v2 分離 Precision / Recall / F1 | v3 混合 Precision / Recall / F1 |
+| --- | --- | --- | --- |
+| 自前 final | No-Light | 98.06% / 99.33% / 98.69% | 97.89% / 99.37% / 98.63% |
+| 自前 final | Red | 94.08% / 83.13% / 88.23% | 93.95% / 83.13% / 88.20% |
+| 自前 final | Green | 89.74% / 83.33% / 86.42% | 93.86% / 82.54% / 87.70% |
+| ImVisible | No-Light | 88.19% / 88.25% / 88.22% | 86.42% / 90.87% / 88.59% |
+| ImVisible | Red | 88.09% / 88.66% / 88.36% | 89.17% / 85.25% / 87.15% |
+| ImVisible | Green | 93.92% / 93.42% / 93.67% | 96.02% / 93.25% / 94.61% |
+
+| テスト / Test | seed | v2 macro F1 | v3 macro F1 | v2→v3 Greenの適合率 |
+| --- | ---: | ---: | ---: | ---: |
+| 自前 final | 42 | 0.9060 | 0.9149 | 89.74% → 90.24% |
+| 自前 final | 43 | 0.9136 | 0.9270 | 87.18% → 97.22% |
+| 自前 final | 44 | 0.9138 | 0.9034 | 92.31% → 94.12% |
+| ImVisible | 42 | 0.8939 | 0.9020 | 93.40% → 96.23% |
+| ImVisible | 43 | 0.9063 | 0.9032 | 93.46% → 95.91% |
+| ImVisible | 44 | 0.9023 | 0.8983 | 94.91% → 95.93% |
+
+条件別の `comparison.csv` は共通 `main-only` との差、`vs_separate/comparison.csv` は混合方式と分離方式の差、`signal_comparison.json` は両テストのクラス別指標と混同行列を含む。
 
 ### 考察
 
-評価後に記載する。今回の比較で測るのは、一括順伝播とBatchNorm統計の共有を含む混ぜ方の効果。旧V19の外部サンプリングやクラス別損失重みは別の変更として扱う。
+- 混合方式では、Greenの適合率が自前・ImVisibleともに3 seedすべてで改善した。自前の平均適合率は89.74%から93.86%、再現率は83.33%から82.54%になった。自前のRed→Greenは、3 seed合計で3件から1件に減った。
+- 自前のmacro F1は0.9111から0.9151に上がったが、seed 44では低下した。ImVisibleのmacro F1は0.9008から0.9012とほぼ同じで、Redの再現率は88.66%から85.25%に低下。ImVisibleでRedをNo-Lightとした誤分類はseed平均で26.3件から35.0件に増えた。
+- 自前の2点角度MAEと2～5 m RMSEは3 seed平均でほぼ同じ。各seedの差は角度で−0.92～＋0.51°、2～5 m RMSEで−4.0～＋5.7 cmだった。全深度RMSEは約2.1 cm増加した。
+- 混合順伝播とBatchNorm統計の共有を一つの変更として評価した。GT/rawではGreenを誤って出す頻度を抑える候補になる。全体F1の上昇幅と外部Red再現率の低下を踏まえ、既存の統合モデルで使っている分離方式を維持する。混合方式の統合モデル内での効果は未測定。
 
 ### 学習手順
 
@@ -54,11 +83,14 @@ Use the original bbox-free, height-free, in-house-only `main-only` as the common
 
 ### Results
 
-Full training and evaluation are pending. All four supervision conditions passed preflight. A real-image FP32 CUDA smoke check verified forward and backward passes with 32 in-house and 16 external images and checked the BatchNorm paths. The final 1,074-image and ImVisible 1,044-image test sets are reported separately.
+GT/raw completed 100 epochs for each of seeds 42/43/44. The selected epochs were 81/93/84 for V2 and 80/72/76 for V3. The other three supervision conditions are awaiting evaluation. The tables above report three-seed means, paired signal scores, and per-class metrics on 1,074 in-house and 1,044 reviewed ImVisible test images. Geometry and depth are reported on the in-house set.
 
 ### Discussion
 
-Pending evaluation. This experiment measures joint forwarding and shared BatchNorm statistics as a single change. External sampling and class weights are held fixed across both external-image arms.
+- Green precision improved in all three seeds on both test sets. In-house Green precision rose from 89.74% to 93.86%, with recall moving from 83.33% to 82.54%. In-house Red-to-Green errors fell from three to one when summed across the three seed evaluations.
+- In-house macro F1 increased from 0.9111 to 0.9151, with a regression for seed 44. ImVisible macro F1 was essentially unchanged at 0.9008 versus 0.9012. ImVisible Red recall fell from 88.66% to 85.25%.
+- In-house point-angle MAE and 2–5 m depth RMSE were essentially unchanged on average, with variation across seeds. Overall depth RMSE increased by about 2.1 cm.
+- Joint forwarding and shared BatchNorm statistics form a single treatment. The precision gain makes V3 useful as a signal comparison. The small macro F1 gain and lower external Red recall support keeping the existing separate-pass integration candidate.
 
 ### How to train
 
