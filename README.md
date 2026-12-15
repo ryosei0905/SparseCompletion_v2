@@ -1,5 +1,54 @@
 # 統合モデルの組み合わせ探索 V2 / Integrated model search V2
 
+## 日本語 / Japanese
+
+### 目的
+
+信号・角度・深度を担当指標で順位付けして統合構成を比較する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。比較表では新規候補と、既存学習を再利用した構成を区別する。 起動ファイルは START_INTEGRATED.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | bff2d04da83bd7228a6b (imvisible-v2 / four-point-direct / near-2x) | 再利用 / Reused | 10.568 | 7.884 | 0.6520 | 0.9159 | 2.8417 |
+| gt/raw | b9f6f284ff2ae6c061c5 (imvisible-v1 / midpoint-direct / uniform) | 探索候補 / Search candidate | 10.845 | 8.075 | 0.7429 | 0.9035 | 2.7595 |
+| gt/raw | c45ac4469f8fb3f4098a (none / midpoint-direct / entrance) | 探索候補 / Search candidate | 10.886 | 8.298 | 0.7353 | 0.8868 | 2.8113 |
+| gt/raw | 0c74447ac61a7cdab97c (none / grid-direct / entrance) | 探索候補 / Search candidate | 11.302 | 7.844 | 0.7351 | 0.8997 | 2.8091 |
+| gt/raw | d21508ea0eae35a732a4 (imvisible-v1 / grid-direct / uniform) | 探索候補 / Search candidate | 11.493 | 8.153 | 0.7409 | 0.9082 | 2.7804 |
+| gt/raw | 1d812e17f87e144aaf86 (none / midpoint-direct / uniform) | 再利用 / Reused | 12.720 | 8.946 | 0.7152 | 0.9016 | 2.8088 |
+| gt/raw | d26874310cab8b3d1233 (none / four-point-direct / uniform) | 再利用 / Reused | 11.677 | 9.019 | 0.7369 | 0.8908 | 2.7507 |
+| gt/raw | 95660be9498786c1044f (none / grid-direct / uniform) | 再利用 / Reused | 11.875 | 8.557 | 0.7573 | 0.8876 | 2.7629 |
+
+### 考察
+
+共通構成や幾何対照は再利用。追加候補b9f6f284…の2点角度MAEは10.845°だった。
+
+## English
+
+### Objective
+
+Rank signal, angle and depth by their target-task metrics when choosing factor levels.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. The table labels controls and reused runs. Launcher START_INTEGRATED.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw.
+
+### Discussion
+
+The common candidate and geometry controls are reused. Additional candidate b9f6f284… reached 10.845°.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 **② 信号・角度・深度は各タスクの指標で順位付け。**
 
 Policy 2 ranks signal, angle, and depth by their own metrics.
