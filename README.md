@@ -1,5 +1,48 @@
 # 縦8×横4の格子を使う4点推定 / Spatial grid for four-point regression
 
+## 日本語 / Japanese
+
+### 目的
+
+縦8×横4の格子特徴で位置情報を保持する4点回帰を試す。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_ANGLE_SPATIAL_GRID.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw, pseudo/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | spatial-grid | 本学習 / Trained | 15.908 | — | 0.7430 | 0.8973 | 2.7793 |
+| pseudo/raw | spatial-grid | 本学習 / Trained | 10.677 | — | 1.4072 | 0.9391 | 2.2632 |
+
+### 考察
+
+GT/rawの格子ありは15.908°で、main-onlyの13.534°に対して角度は悪化した。
+
+## English
+
+### Objective
+
+Test an 8×4 spatial pooling grid for four-point regression.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_ANGLE_SPATIAL_GRID.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw, pseudo/raw.
+
+### Discussion
+
+The GT/raw grid scored 15.908° against 13.534° for main-only.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#日本語) | [English](#english)
 
 ## 学習手順 / How to train
@@ -64,7 +107,7 @@ Rerun the same command on the same branch to resume from its saved state. Comple
 
 ### 結果
 
-格子ありの本学習は未実施。以下は保存済み対照のテスト3 seed平均。
+格子ありのGT/raw・Pseudo/rawを評価済み。以下は保存済み対照のテスト3 seed平均。
 
 | 条件 | 2中点角度MAE (°) | 2～5 m深度RMSE (m) | 信号macro F1 |
 | --- | ---: | ---: | ---: |
@@ -93,7 +136,7 @@ The four conditions are GT/raw, GT/canonical, pseudo/raw, and pseudo/canonical. 
 
 ### Results
 
-Grid training is pending. The table above lists the saved three-seed means of the matched controls in angle, near-range depth, and signal macro F1.
+GT/raw and Pseudo/raw grid evaluation is complete. The table above lists the saved three-seed means of the matched controls in angle, near-range depth, and signal macro F1.
 
 ### Interpretation
 
