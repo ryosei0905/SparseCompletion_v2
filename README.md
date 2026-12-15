@@ -27,6 +27,20 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [旧2中点・直接角度 / Historical native geometry](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height#学習手順--how-to-train) | `START_ANGLE_NATIVE.cmd` |
 | [格子ヘッド / Spatial-grid head](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v1#学習手順--how-to-train) | `START_ANGLE_SPATIAL_GRID.cmd` |
 | [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#学習手順) | `START_DEPTH_ZONED_RMSE.cmd` |
+| [4点と直接角度 V2 / Four points and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_FOUR_POINT.cmd |
+| [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_NATIVE.cmd |
+| [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_SPATIAL_GRID.cmd |
+| [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_NEAR_RANGE.cmd |
+| [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_ENTRANCE.cmd |
+| [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_LIGHTWEIGHT.cmd |
+| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ENCODER_COMPARISON.cmd |
+| [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_PIPELINE_SCHEDULE.cmd |
+| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
+| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
+| [深度欠損マスク / Missing-depth mask](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-missing-mask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_MISSING_MASK.cmd |
+| [統合探索 V3（修正マスク・総合順位） / Integrated search V3 (corrected mask, overall ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v3#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
+| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
+| [ImVisible信号識別 v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#学習手順) | START_SIGNAL_IMVISIBLE.cmd |
 
 起動コマンドは切り替えたブランチで実行します。学習中の切り替えは避け、中断した場合は同じブランチ・同じコマンドで再開してください。
 
@@ -123,6 +137,57 @@ In the historical GT/raw setup with bbox and camera-height supervision, adding a
 In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2.699780 m and 10–20 m RMSE from 5.365949 to 5.211160 m. At 2–5 m it improved two of three seeds, with a mean change from 0.745333 to 0.735448 m. Orientation regressed in all seeds, signal macro F1 fell from 0.905678 to 0.889519, and Green recall fell from 78.57% to 72.22%. The matched comparison supports retaining `main-only` for integration. [Paired results by band, class, and seed](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#results)
 
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
+
+## 追加実験の評価結果 / Additional experiment results
+
+以下は自前finalテスト1,074枚のGT/raw、3 seed平均。各READMEには保存済みの他条件も掲載した。bbox-heightはbbox・高さありの旧構成、12/07の角度V1/V2はbbox・高さなし。統合V1/V2は元のマスク、統合V3/V4は修正マスクを使用する。旧統合からの再利用やV3/V4の共通順位1は、各READMEの比較表で確認できる。
+
+The table contains three-seed GT/raw means on the 1,074-image final test set. Other evaluated conditions are in the experiment READMEs. Historical bbox-height studies use both auxiliary tasks. The December 7 angle studies omit both. Integrated V1/V2 use the original mask, and V3/V4 use corrected masking. Reused checkpoints and shared configurations are identified in the experiment tables.
+
+| 実験 / Experiment | 構成 / Profile | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | angle | 13.082 | — | 0.7302 | 0.8923 |
+| [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | midpoint | 14.371 | — | 0.7180 | 0.8955 |
+| [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | midpoint-angle | 12.840 | — | 0.7571 | 0.8996 |
+| [4点と直接角度 V2 / Four points and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v2#結果) | four-point-direct | 11.677 | 9.019 | 0.7369 | 0.8908 |
+| [2中点・直接角度 V1 / Native midpoint and angle V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1#結果) | angle | — | 14.307 | 0.7293 | 0.9041 |
+| [2中点・直接角度 V1 / Native midpoint and angle V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1#結果) | midpoint | 18.038 | — | 0.7213 | 0.8959 |
+| [2中点・直接角度 V1 / Native midpoint and angle V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1#結果) | midpoint-angle | 17.005 | 13.185 | 0.7321 | 0.8815 |
+| [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#結果) | midpoint-derived | 13.642 | — | 0.7497 | 0.9037 |
+| [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#結果) | midpoint-derived-direct | 12.720 | 8.946 | 0.7152 | 0.9016 |
+| [格子4点 V1 / Spatial four-point head V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v1#結果) | spatial-grid | 15.908 | — | 0.7430 | 0.8973 |
+| [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#結果) | grid-angle | 14.767 | — | 0.7428 | 0.8974 |
+| [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#結果) | grid-direct | 11.875 | 8.557 | 0.7573 | 0.8876 |
+| [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#結果) | near-2x | 13.210 | — | 0.6947 | 0.9022 |
+| [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#結果) | entrance-only | 13.826 | — | 0.7197 | 0.9006 |
+| [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#結果) | lightweight | 13.981 | — | 0.7404 | 0.8911 |
+| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobilenetv2_100 | 14.677 | — | 0.7203 | 0.8615 |
+| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobilenetv3_small_100 | 17.675 | — | 0.7797 | 0.6897 |
+| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobilenetv4_conv_small | 14.127 | — | 0.7955 | 0.6813 |
+| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobileone_s0 | 14.116 | — | 0.7593 | 0.9079 |
+| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | tf_efficientnet_lite0 | 14.395 | — | 0.7343 | 0.8891 |
+| [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#結果) | joint-from-start | 13.728 | — | 0.7127 | 0.8987 |
+| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#結果) | bff2d04da83bd7228a6b (imvisible-v2 / four-point-direct / near-2x) | 10.568 | 7.884 | 0.6520 | 0.9159 |
+| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#結果) | c45ac4469f8fb3f4098a (none / midpoint-direct / entrance) | 10.886 | 8.298 | 0.7353 | 0.8868 |
+| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#結果) | d21508ea0eae35a732a4 (imvisible-v1 / grid-direct / uniform) | 11.493 | 8.153 | 0.7409 | 0.9082 |
+| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | bff2d04da83bd7228a6b (imvisible-v2 / four-point-direct / near-2x) | 10.568 | 7.884 | 0.6520 | 0.9159 |
+| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | b9f6f284ff2ae6c061c5 (imvisible-v1 / midpoint-direct / uniform) | 10.845 | 8.075 | 0.7429 | 0.9035 |
+| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | c45ac4469f8fb3f4098a (none / midpoint-direct / entrance) | 10.886 | 8.298 | 0.7353 | 0.8868 |
+| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | 0c74447ac61a7cdab97c (none / grid-direct / entrance) | 11.302 | 7.844 | 0.7351 | 0.8997 |
+| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | d21508ea0eae35a732a4 (imvisible-v1 / grid-direct / uniform) | 11.493 | 8.153 | 0.7409 | 0.9082 |
+| [深度欠損マスク / Missing-depth mask](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-missing-mask-v1#結果) | missing-mask-corrected | 10.081 | — | 0.7398 | 0.9389 |
+| [統合探索 V3（修正マスク・総合順位） / Integrated search V3 (corrected mask, overall ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v3#結果) | 225dc4fbfc54de6f1c47 (imvisible-v2 / four-point-direct / near-2x) | 8.110 | 6.473 | 0.7331 | 0.9352 |
+| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | 225dc4fbfc54de6f1c47 (imvisible-v2 / four-point-direct / near-2x) | 8.110 | 6.473 | 0.7331 | 0.9352 |
+| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | be08ed204bff53cf5c09 (imvisible-v1 / midpoint-direct / uniform) | 8.741 | 6.691 | 0.7359 | 0.9332 |
+| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | 3498d9f58b24f939cd76 (none / grid-direct / entrance) | 8.794 | 6.529 | 0.7483 | 0.9330 |
+
+[ImVisible信号識別v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3) は評価待ち。v2と同じ外部画像を使い、分離バッチと混合バッチを比較する。
+
+### 考察 / Interpretation
+
+GT/rawの近距離重み付けは、元のmain-onlyに対し2～5 m RMSEを0.7453 mから0.6947 mに改善した。欠損マスクの単独変更は、2点角度MAEを13.534°から10.081°、信号macro F1を0.9057から0.9389に改善した。統合の修正マスク条件は修正マスクの対照と比較する。
+
+For GT/raw, near-range weighting improved 2–5 m RMSE from 0.7453 m to 0.6947 m against the original main-only control. Changing only the depth mask improved the angle MAE from 13.534° to 10.081° and macro F1 from 0.9057 to 0.9389. Compare corrected-mask integrated runs against the corrected-mask control.
 
 ## TFLite変換 / TFLite export
 
