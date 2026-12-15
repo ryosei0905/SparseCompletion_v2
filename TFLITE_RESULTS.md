@@ -4,6 +4,10 @@
 
 Audit of the 25 current v2 experiment branches. Nineteen have conversion records, including 17 with full test results. Historical Integrated V3 is listed separately.
 
+統合実験の[変換済みモデル66本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各33本です。
+
+Download the [66 integrated TFLite models](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models) (33 FP32 and 33 FP16 exports).
+
 ## 最終候補 / Deployment candidates
 
 | GT/raw構成 | TFLite形式 | 容量 (MiB) | 2点角度MAE (°) ↓ | 直接角度MAE (°) ↓ | 2–5 m RMSE (m) ↓ | 自前 macro F1 ↑ | ImVisible macro F1 ↑ |

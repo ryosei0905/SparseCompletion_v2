@@ -195,6 +195,10 @@ For GT/raw, near-range weighting improved 2–5 m RMSE from 0.7453 m to 0.6947 m
 
 ## TFLite変換 / TFLite export
 
+統合実験の[変換済みモデル66本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各33本です。
+
+Download the [66 integrated TFLite models](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models) (33 FP32 and 33 FP16 exports).
+
 FP32・FP16の変換手順は [TFLite変換](TFLITE_EXPORT.md) を参照してください。
 See [TFLite export](TFLITE_EXPORT.md) for FP32 and FP16 conversion.
 
