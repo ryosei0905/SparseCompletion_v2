@@ -197,3 +197,7 @@ For GT/raw, near-range weighting improved 2–5 m RMSE from 0.7453 m to 0.6947 m
 
 FP32・FP16の変換手順は [TFLite変換](TFLITE_EXPORT.md) を参照してください。
 See [TFLite export](TFLITE_EXPORT.md) for FP32 and FP16 conversion.
+
+保存済みの [TFLite評価一覧](TFLITE_RESULTS.md) では、実験25ブランチ中17で全テスト評価を確認した。統合V3/V4の共通1位はFP16で10.96 MiB、2点角度MAE 8.108°、2～5 m RMSE 0.7334 m、自前信号macro F1 0.9352。局所的な深度差と未評価の構成も一覧に記載した。
+
+See the [saved TFLite evaluation index](TFLITE_RESULTS.md) for branch coverage, FP32/FP16 accuracy and file sizes, and depth conversion discrepancies.
