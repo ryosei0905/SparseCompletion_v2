@@ -1,5 +1,56 @@
 # スマートフォン向けエンコーダー比較 / Mobile encoder comparison
 
+## 日本語 / Japanese
+
+### 目的
+
+主要タスクを揃えてモバイル向けバックボーンの精度を比較する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_ENCODER_COMPARISON.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw, pseudo/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | mobilenetv2_100 | 本学習 / Trained | 14.677 | — | 0.7203 | 0.8615 | 2.8793 |
+| gt/raw | mobilenetv3_small_100 | 本学習 / Trained | 17.675 | — | 0.7797 | 0.6897 | 3.0160 |
+| gt/raw | mobilenetv4_conv_small | 本学習 / Trained | 14.127 | — | 0.7955 | 0.6813 | 2.8913 |
+| gt/raw | mobileone_s0 | 本学習 / Trained | 14.116 | — | 0.7593 | 0.9079 | 2.8581 |
+| gt/raw | tf_efficientnet_lite0 | 本学習 / Trained | 14.395 | — | 0.7343 | 0.8891 | 2.8188 |
+| pseudo/raw | mobilenetv2_100 | 本学習 / Trained | 11.243 | — | 1.4041 | 0.9203 | 2.2950 |
+| pseudo/raw | mobilenetv3_small_100 | 本学習 / Trained | 12.900 | — | 1.4446 | 0.8234 | 2.3266 |
+| pseudo/raw | mobilenetv4_conv_small | 本学習 / Trained | 11.575 | — | 1.4093 | 0.8020 | 2.3605 |
+| pseudo/raw | mobileone_s0 | 本学習 / Trained | 10.348 | — | 1.3892 | 0.9318 | 2.3215 |
+| pseudo/raw | tf_efficientnet_lite0 | 本学習 / Trained | 9.734 | — | 1.3797 | 0.9219 | 2.3061 |
+
+### 考察
+
+GT/rawの候補内ではMobileOne-S0が角度と信号で最良だったが、角度MAEはB0対照の方が小さい。近距離RMSEの候補内最小はMobileNetV2だった。
+
+## English
+
+### Objective
+
+Compare mobile backbones on the same multitask objective.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_ENCODER_COMPARISON.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw, pseudo/raw.
+
+### Discussion
+
+MobileOne-S0 led the GT/raw alternatives on angle and signal, with higher angle MAE than B0. MobileNetV2 led the alternatives on near-depth RMSE.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#比較の目的と条件) · [English](#experiment-and-protocol)
 
 ## 比較の目的と条件
