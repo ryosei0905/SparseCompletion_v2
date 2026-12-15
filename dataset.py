@@ -61,6 +61,7 @@ class CrossingDataset(Dataset):
         if augmentation is not None and split != "train":
             raise ValueError("Training augmentation is only valid for the train split")
         self.augmentation = augmentation
+        self.paired_views = getattr(augmentation, "paired", False)
 
         # --- anotasi dari coco (bbox/keypoint), diindeks per frame_id ---
         with open(coco_json, encoding="utf-8-sig") as f:
@@ -83,7 +84,7 @@ class CrossingDataset(Dataset):
                     self.rows.append(r)
 
     def __len__(self):
-        return len(self.rows)
+        return len(self.rows) * 2 if self.paired_views else len(self.rows)
 
     def _load_depth_npy(self, path):
         d = np.load(path).astype(np.float32)
@@ -91,7 +92,7 @@ class CrossingDataset(Dataset):
         return np.asarray(Image.fromarray(d).resize((Wt, Ht), Image.NEAREST), dtype=np.float32)
 
     def __getitem__(self, i):
-        r = self.rows[i]
+        r = self.rows[i // 2 if self.paired_views else i]
         fid = r["frame_id"]
         Ht, Wt = self.img_size
         ow, oh = self.wh.get(fid, (Wt, Ht))
@@ -100,8 +101,6 @@ class CrossingDataset(Dataset):
         # image [0,1]
         img = Image.open(r["img_path"]).convert("RGB").resize((Wt, Ht), Image.BILINEAR)
         img = torch.from_numpy(np.asarray(img, dtype=np.float32) / 255.0).permute(2, 0, 1)
-        if brightness != 1.0 or contrast != 1.0:
-            img = (((img - 0.5) * contrast + 0.5) * brightness).clamp(0.0, 1.0)
 
         # GT sensor depth + mask
         depth = self._load_depth_npy(r["depth_path"]) * self.depth_scale
@@ -124,6 +123,8 @@ class CrossingDataset(Dataset):
 
         if flip:
             img, depth, depth_mask, teacher = (t.flip(-1) for t in (img, depth, depth_mask, teacher))
+        if brightness != 1.0 or contrast != 1.0:
+            img = (((img - 0.5) * contrast + 0.5) * brightness).clamp(0.0, 1.0)
 
         # deteksi multi-slot
         M = self.max_objects

@@ -29,7 +29,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
-from augmentation import TrainingAugmentation
+from augmentation import MatchedPairSampler, PAIRED_FULL, PAIRED_MATCHED, TrainingAugmentation
 from model import MultiTaskNet
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
@@ -61,10 +61,13 @@ def train(cfg, *, resume=None, epoch_hook=None):
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
           f"depth_source={cfg['depth_source']} | kpt_order={cfg['kpt_order']}")
 
-    sampler_rng = torch.Generator() if epoch_hook else None
-    sampler = torch.utils.data.RandomSampler(train_ds, generator=sampler_rng) if sampler_rng else None
+    sampler_rng = torch.Generator() if epoch_hook or profile_name == PAIRED_MATCHED else None
+    if profile_name == PAIRED_MATCHED:
+        sampler = MatchedPairSampler(len(train_ds.rows), cfg["batch_size"], sampler_rng)
+    else:
+        sampler = torch.utils.data.RandomSampler(train_ds, generator=sampler_rng) if sampler_rng else None
     dl = DataLoader(train_ds, batch_size=cfg["batch_size"], shuffle=sampler is None, sampler=sampler,
-                    num_workers=cfg["num_workers"], collate_fn=collate_fn, drop_last=True,
+                    num_workers=cfg["num_workers"], collate_fn=collate_fn, drop_last=profile_name != PAIRED_FULL,
                     persistent_workers=cfg["num_workers"] > 0,
                     generator=torch.Generator().manual_seed(cfg["seed"]) if epoch_hook else None)
 

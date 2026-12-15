@@ -6,6 +6,7 @@ from hashlib import sha256
 import io
 import json
 from math import isfinite
+import os
 from pathlib import Path
 from statistics import mean, stdev
 
@@ -22,8 +23,9 @@ EPOCHS = 100
 DATASET_ID = "capture_annotation_2026-12-01_final"
 METRICS = ("point_angle_mae_deg", "2-5m_RMSE", "light_macro_f1")
 SPLIT_SIZES = {"train": 3727, "val": 528, "test": 1074}
-RESULTS = ROOT / ".local/final_baseline_gt_raw_100_fp32"
-GRID = ROOT / ".local/final_import_grid_100_fp32"
+WORKSPACE = Path(os.environ.get("SPARSECOMPLETION_WORKSPACE", ROOT)).resolve()
+RESULTS = WORKSPACE / ".local/final_baseline_gt_raw_100_fp32"
+GRID = WORKSPACE / ".local/final_import_grid_100_fp32"
 CONDITIONS = ("gt/raw", "gt/canonical", "pseudo/raw", "pseudo/canonical")
 MODEL_FILES = ("final_baseline.py", "train_v3.py", "evaluate_v3.py", "evaluate.py", "dataset.py",
                "model.py", "train.py", "loss.py", "box_ops.py", "kpt_order.py", "local_runtime.py",

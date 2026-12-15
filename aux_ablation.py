@@ -20,7 +20,7 @@ VARIANTS = {
 }
 IMPORTED = "bbox-and-height"
 IMPORT_REVISION = "d08ee487fca43cc28801ad8d7486b9f16b4100bb"
-OUTPUT = baseline.ROOT / ".local/auxiliary_task_ablation_v1"
+OUTPUT = baseline.WORKSPACE / ".local/auxiliary_task_ablation_v1"
 COMPARISON_METRICS = (
     *baseline.METRICS, "RMSE", "0-5m_RMSE", "point_angle_nonshort_mae_deg",
     "kpt_px_canon", "light_acc", "objectness_f1",
