@@ -1,5 +1,52 @@
 # 統合モデルの組み合わせ探索 V1 / Integrated model search V1
 
+## 日本語 / Japanese
+
+### 目的
+
+各要素を総合スコアで順位付けして統合構成を比較する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。比較表では新規候補と、既存学習を再利用した構成を区別する。 起動ファイルは START_INTEGRATED.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | bff2d04da83bd7228a6b (imvisible-v2 / four-point-direct / near-2x) | 再利用 / Reused | 10.568 | 7.884 | 0.6520 | 0.9159 | 2.8417 |
+| gt/raw | c45ac4469f8fb3f4098a (none / midpoint-direct / entrance) | 探索候補 / Search candidate | 10.886 | 8.298 | 0.7353 | 0.8868 | 2.8113 |
+| gt/raw | d21508ea0eae35a732a4 (imvisible-v1 / grid-direct / uniform) | 探索候補 / Search candidate | 11.493 | 8.153 | 0.7409 | 0.9082 | 2.7804 |
+| gt/raw | 1d812e17f87e144aaf86 (none / midpoint-direct / uniform) | 再利用 / Reused | 12.720 | 8.946 | 0.7152 | 0.9016 | 2.8088 |
+| gt/raw | d26874310cab8b3d1233 (none / four-point-direct / uniform) | 再利用 / Reused | 11.677 | 9.019 | 0.7369 | 0.8908 | 2.7507 |
+| gt/raw | 95660be9498786c1044f (none / grid-direct / uniform) | 再利用 / Reused | 11.875 | 8.557 | 0.7573 | 0.8876 | 2.7629 |
+
+### 考察
+
+共通1位の10.568°は保存済み統合モデルの再利用。追加候補c45ac446…の2点角度MAEは10.886°だった。
+
+## English
+
+### Objective
+
+Combine factors ranked by their overall scores.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. The table labels controls and reused runs. Launcher START_INTEGRATED.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw.
+
+### Discussion
+
+The common first-ranked row at 10.568° reuses an earlier integrated run. Additional candidate c45ac446… had a 10.886° point-angle MAE.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 **① 全項目を総合スコアで順位付け。**
 
 Policy 1 ranks every factor by the aggregate score.
