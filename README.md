@@ -43,6 +43,22 @@ The table above lists the verified three-seed means on the 1,074-image final tes
 
 Rank one reuses V3's training and led the integrated candidates on all three main metrics. Ranks two and three use distinct configurations.
 
+## 保存済みTFLite評価 / Saved TFLite evaluation
+
+FP16のGT/raw、3 seed平均。元テスト1,074枚とImVisible 1,044枚で評価した。共通順位1はv3とv4で同じ重みを使う。
+
+| 構成 / Profile | FP16容量 (MiB) | 2点角度MAE (°) | 直接角度MAE (°) | 2–5 m RMSE (m) | 自前macro F1 | ImVisible macro F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 共通順位1 / Shared rank 1 | 10.96 | 8.108 | 6.473 | 0.7334 | 0.9352 | 0.9244 |
+| 順位2 / Rank 2 | 11.00 | 8.797 | 6.530 | 0.7483 | 0.9330 | 0.5889 |
+| 順位3 / Rank 3 | 10.95 | 8.735 | 6.695 | 0.7360 | 0.9348 | 0.6628 |
+
+共通順位1のFP32は21.79 MiB、2点角度MAE 8.110°、2–5 m RMSE 0.7331 m、自前macro F1 0.9352。FP16では全体指標の差は小さい。変換確認画像でPyTorchとの局所的な深度差が最大1.58 m出ている。スマートフォン実測は評価記録に含まれていない。
+
+The table reports three-seed FP16 GT/raw means. Rank one is shared between V3 and V4. Its FP32 file is 21.79 MiB, with 8.110° point-angle MAE, 0.7331 m near-depth RMSE, and 0.9352 in-house signal macro F1. The largest local depth deviation in the FP16 conversion checks was 1.58 m against PyTorch.
+
+[全ブランチのTFLite評価 / All saved TFLite evaluations](https://github.com/ryosei0905/SparseCompletion_v2/blob/main/TFLITE_RESULTS.md)
+
 ## 学習手順と参照記録 / Training instructions and reference experiments
 
 **基準②で候補を選ぶ。信号はmacro F1、角度は2点角度MAE、深度は2～5 m RMSEで順位付けした統合V2の候補を使用する。残りの5項目は総合スコアで順位付けする。**
