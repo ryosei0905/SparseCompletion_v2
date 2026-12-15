@@ -1,203 +1,31 @@
-# SparseCompletion_v2
+# 統合モデルのTFLiteファイル / Integrated TFLite models
 
-[日本語](#日本語の学習記録) | [English](#training-summary-in-english)
+## 目的 / Purpose
 
-## 学習手順 / How to train
+統合学習で選定した重みのTFLite版を参照・ダウンロードできるようにする。
+This branch provides the TFLite exports of selected checkpoints from the integrated experiments.
 
-PowerShellでリポジトリを開き、下表から実験ブランチに切り替えます。各READMEにCUDA環境、共有データ、必要な対照重み、事前確認、起動、再開方法を記載しています。新しい環境では、移入元ブランチのGT/rawから始め、後続の比較に必要な保存済み対照を準備します。
+## 方法 / Method
 
-Open the repository in PowerShell and switch to the experiment branch below. Each README lists the CUDA environment, shared data, required controls, preflight, launch, and resume steps. On a fresh workspace, start with imported GT/raw and prepare the saved controls required by later experiments.
+元の実験名、構成、学習条件、seedを保った階層でモデルを保存した。
+[一覧表](models/manifest.csv) には選定エポック、ファイル容量、SHA-256を記載した。
+The directory hierarchy preserves the source experiment, configuration, training condition and seed.
+The [manifest](models/manifest.csv) records the selected epoch, file size and SHA-256 of each export.
 
-```powershell
-git fetch origin
-git switch 2026-12-01-import-godofinvoker44-main
-if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/raw }
-```
+## 結果 / Results
 
-| 実験 / Experiment | 起動ファイル / Launcher |
-| --- | --- |
-| [移入元の基準学習 / Imported baseline](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main#学習手順--how-to-train) | `START_FINAL_BASELINE.cmd` |
-| [bbox・高さの補助タスク比較 / Auxiliary-task ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1#学習手順--how-to-train) | `START_AUX_ABLATION.cmd` |
-| [学習時のデータ拡張 / Training augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1#学習手順--how-to-train) | `START_AUGMENTATION.cmd` |
-| [ImVisible信号識別 v1 / ImVisible signal V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
-| [ImVisible信号識別 v2 / ImVisible signal V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
-| [4点＋補助損失 / Four points with auxiliary losses](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#学習手順--how-to-train) | `START_ANGLE_FOUR_POINT.cmd` |
-| [2中点・直接角度 / Native midpoints and angle](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1#学習手順--how-to-train) | `START_ANGLE_NATIVE.cmd` |
-| [旧4点＋補助損失 / Historical four-point study](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height#学習手順--how-to-train) | `START_ANGLE_FOUR_POINT.cmd` |
-| [旧2中点・直接角度 / Historical native geometry](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height#学習手順--how-to-train) | `START_ANGLE_NATIVE.cmd` |
-| [格子ヘッド / Spatial-grid head](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v1#学習手順--how-to-train) | `START_ANGLE_SPATIAL_GRID.cmd` |
-| [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#学習手順) | `START_DEPTH_ZONED_RMSE.cmd` |
-| [4点と直接角度 V2 / Four points and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_FOUR_POINT.cmd |
-| [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_NATIVE.cmd |
-| [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_SPATIAL_GRID.cmd |
-| [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_NEAR_RANGE.cmd |
-| [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_ENTRANCE.cmd |
-| [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_LIGHTWEIGHT.cmd |
-| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ENCODER_COMPARISON.cmd |
-| [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_PIPELINE_SCHEDULE.cmd |
-| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
-| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
-| [深度欠損マスク / Missing-depth mask](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-missing-mask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_MISSING_MASK.cmd |
-| [統合探索 V3（修正マスク・総合順位） / Integrated search V3 (corrected mask, overall ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v3#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
-| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
-| [ImVisible信号識別 v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#学習手順) | START_SIGNAL_IMVISIBLE.cmd |
+| 元の実験 / Source experiment | FP32 | FP16 |
+| --- | ---: | ---: |
+| 2026-12-11-integrated-multitask-v1 | 12 | 12 |
+| 2026-12-12-integrated-multitask-v2 | 9 | 9 |
+| 2026-12-13-integrated-multitask-v3 | 3 | 3 |
+| 2026-12-14-integrated-depth-mask-v3 | 3 | 3 |
+| 2026-12-14-integrated-depth-mask-v4 | 6 | 6 |
+| 合計 / Total | 33 | 33 |
 
-起動コマンドは切り替えたブランチで実行します。学習中の切り替えは避け、中断した場合は同じブランチ・同じコマンドで再開してください。
+## 考察 / Interpretation
 
-Run the launcher from the selected branch. Wait for active training before switching branches. Rerun the same command on the same branch to resume an interrupted run.
+FP16は保存容量をおよそ半分にできる。候補を選ぶ際は、信号・角度の精度に加え、深度の局所差も確認する。
+FP16 exports take roughly half the storage. Compare signal and angle accuracy and check local depth differences when choosing a deployment candidate.
 
-## 日本語の学習記録
-
-### 目的
-
-歩行者用信号の状態、横断歩道の角度、単眼深度を1つのモデルで推定する研究の実験一覧。移入元の再学習を基準に、補助タスク・拡張・外部データ・角度の教師を切り分けて検証した。学習は下記の各実験ブランチで実行した。
-
-### どんな学習を行ったか
-
-| 実験ブランチ | 学習で変更した内容 |
-| --- | --- |
-| [移入元V3の再学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main) | 移入元V3を `final` で再学習し、以降の共通基準を固定 |
-| [bboxとカメラ高さの補助タスク検証](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) | bboxとカメラ高さの有無を2×2で切り分け |
-| [明るさ・コントラスト・左右反転の比較](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 明るさ・コントラストと左右反転を比較 |
-| [信号識別v1　ImVisibleの赤・青を追加](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) | 目視済みの外部画像で赤・青の信号教師を追加 |
-| [信号識別v2　ImVisibleの無点灯を追加](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 外部16枚の内訳を赤4・青4・無点灯8枚に変更 |
-| [4点座標を維持した角度学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1) | 4点を維持し、中点座標・角度の補助損失を比較 |
-| [2中点・直接角度を出力する学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1) | 4点回帰を2中点・直接角度・両方の出力に置換 |
-| [距離帯別RMSEの効果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | bbox・カメラ高さなしの `main-only` に `0.25 × 距離帯別RMSE` を追加 |
-
-共通データは `final`（訓練3,727枚、検証528枚、テスト1,074枚）。各試行は100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。検証では移入元GT/rawの100エポック目の3 seed平均を参照し、角度MAE・2〜5 m深度RMSE・信号macro F1の相対改善率の平均で重みを選んだ。各READMEに実行済み条件、評価結果と起動手順へのリンクがある。
-
-### 結果
-
-各系統の代表構成をGT/rawの同じ自前テスト1,074枚で比較した。値は3 seed平均。各変更の効果は、各ブランチの対応する対照と比較する。
-
-| 構成 | 2中点角度MAE (°) | 直接角度MAE (°) | 2–5 m RMSE (m) | 信号macro F1 |
-| --- | --- | --- | --- | --- |
-| [移入元 / Imported V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main) | 13.719 | — | 0.723 | 0.9014 |
-| [Aux · main-only](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) | 13.534 | — | 0.745 | 0.9057 |
-| [Aux · bbox-only](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) | 13.506 | — | 0.724 | 0.9006 |
-| [Aug · photometric](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 13.964 | — | 0.724 | 0.8926 |
-| [Aug · photometric-flip](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 13.883 | — | 0.787 | 0.9043 |
-| [ImVisible v1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) | 13.995 | — | 0.718 | 0.8999 |
-| [ImVisible v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 13.611 | — | 0.734 | 0.9111 |
-| [ImVisible v3 混合 / Mixed](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#結果) | 13.603 | — | 0.734 | 0.9151 |
-| [4点＋角度損失 / Four corners + angle loss（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height) | 11.612 | — | 0.738 | 0.9055 |
-| [2中点＋直接角度 / Midpoints + direct angle（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height) | 14.904 | 11.435 | 0.748 | 0.8810 |
-| [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | 14.501 | — | 0.735 | 0.8895 |
-
-### 考察
-
-旧構成（bbox・高さあり）のGT/rawでは、角度の損失を追加すると、移入元の13.719°から11.612°に改善した。信号v2では、外部画像なしの `main-only` に比べ自前macro F1が0.9057→0.9111に上がった。これらは個別実験の成績で、角度の変更と信号の変更を1つのモデルで併用した成績は評価していない。
-
-距離帯別RMSEを加えたGT/rawでは、`main-only` に対して全体深度RMSEが2.764849→2.699780 m、10～20 mが5.365949→5.211160 mに改善した。2～5 mは0.745333→0.735448 mで、改善したのは3 seed中2つ。角度は3 seedとも悪化し、信号macro F1は0.905678→0.889519、Green再現率は78.57%→72.22%に低下した。この比較では `main-only` を統合候補として維持する。 [距離帯・クラス・seed別の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#結果)
-
-[旧リポジトリの研究履歴](https://github.com/ryosei0905/SparseCompletion_v1) · [移入元プロジェクト](https://github.com/godofinvoker44/SparseCompletion)
-
-## Training summary in English
-
-### Purpose
-
-This project studies a single model for pedestrian signal state, crosswalk orientation, and monocular depth. The imported retraining provides the control for evaluating auxiliary tasks, augmentation, external signal images, and alternative angle supervision. Training runs live on the experiment branches below.
-
-### Training
-
-| Experiment branch | Training change |
-| --- | --- |
-| [Imported V3 baseline](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main) | Retrain the imported V3 on `final` and fix the shared checkpoint reference |
-| [Bounding box and camera height ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) | Isolate the contributions of bbox and camera height in a 2×2 comparison |
-| [Photometric and horizontal-flip augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | Compare brightness and contrast changes with and without a horizontal flip |
-| [Signal V1 with Red and Green ImVisible images](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) | Add manually reviewed external Red and Green signal examples |
-| [Signal V2 with No-Light ImVisible images](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | Change the external batch to four Red, four Green, and eight No-Light images |
-| [Angle supervision with four-corner outputs](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1) | Keep four-corner regression and compare midpoint and orientation losses |
-| [Native midpoint and direct-angle outputs](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1) | Replace four-corner regression with midpoint, direct-angle, or combined outputs |
-| [Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | Add `0.25 × zoned RMSE` to the bbox-free, height-free `main-only` control |
-
-The shared `final` split has 3,727 training, 528 validation, and 1,074 test images. Each run uses 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Checkpoints are chosen on validation by the mean relative improvement in orientation MAE, 2–5 m depth RMSE, and signal macro F1, relative to the three-seed epoch-100 GT/raw reference. Each README identifies completed runs and links to evaluation records and launch instructions.
-
-### Results
-
-Representative GT/raw profiles on the same 1,074-image in-house test. Values are three-seed means. Use each branch’s matched control when attributing a difference to one change.
-
-| Profile | Midpoint angle MAE (°) | Direct angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 |
-| --- | --- | --- | --- | --- |
-| [移入元 / Imported V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main) | 13.719 | — | 0.723 | 0.9014 |
-| [Aux · main-only](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) | 13.534 | — | 0.745 | 0.9057 |
-| [Aux · bbox-only](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) | 13.506 | — | 0.724 | 0.9006 |
-| [Aug · photometric](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 13.964 | — | 0.724 | 0.8926 |
-| [Aug · photometric-flip](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 13.883 | — | 0.787 | 0.9043 |
-| [ImVisible v1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) | 13.995 | — | 0.718 | 0.8999 |
-| [ImVisible v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 13.611 | — | 0.734 | 0.9111 |
-| [ImVisible v3 混合 / Mixed](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#結果) | 13.603 | — | 0.734 | 0.9151 |
-| [4点＋角度損失 / Four corners + angle loss（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height) | 11.612 | — | 0.738 | 0.9055 |
-| [2中点＋直接角度 / Midpoints + direct angle（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height) | 14.904 | 11.435 | 0.748 | 0.8810 |
-| [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | 14.501 | — | 0.735 | 0.8895 |
-
-### Interpretation
-
-In the historical GT/raw setup with bbox and camera-height supervision, adding angle loss reduced the imported model's MAE from 13.719° to 11.612°. Signal V2 improved in-house macro F1 from 0.9057 to 0.9111 relative to the no-external-data main-only control. The combined effect of both changes remains an open experiment.
-
-In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2.699780 m and 10–20 m RMSE from 5.365949 to 5.211160 m. At 2–5 m it improved two of three seeds, with a mean change from 0.745333 to 0.735448 m. Orientation regressed in all seeds, signal macro F1 fell from 0.905678 to 0.889519, and Green recall fell from 78.57% to 72.22%. The matched comparison supports retaining `main-only` for integration. [Paired results by band, class, and seed](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#results)
-
-[Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
-
-## 追加実験の評価結果 / Additional experiment results
-
-以下は自前finalテスト1,074枚のGT/raw、3 seed平均。各READMEには保存済みの他条件も掲載した。bbox-heightはbbox・高さありの旧構成、12/07の角度V1/V2はbbox・高さなし。統合V1/V2は元のマスク、統合V3/V4は修正マスクを使用する。旧統合からの再利用やV3/V4の共通順位1は、各READMEの比較表で確認できる。
-
-The table contains three-seed GT/raw means on the 1,074-image final test set. Other evaluated conditions are in the experiment READMEs. Historical bbox-height studies use both auxiliary tasks. The December 7 angle studies omit both. Integrated V1/V2 use the original mask, and V3/V4 use corrected masking. Reused checkpoints and shared configurations are identified in the experiment tables.
-
-| 実験 / Experiment | 構成 / Profile | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | angle | 13.082 | — | 0.7302 | 0.8923 |
-| [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | midpoint | 14.371 | — | 0.7180 | 0.8955 |
-| [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | midpoint-angle | 12.840 | — | 0.7571 | 0.8996 |
-| [4点と直接角度 V2 / Four points and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v2#結果) | four-point-direct | 11.677 | 9.019 | 0.7369 | 0.8908 |
-| [2中点・直接角度 V1 / Native midpoint and angle V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1#結果) | angle | — | 14.307 | 0.7293 | 0.9041 |
-| [2中点・直接角度 V1 / Native midpoint and angle V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1#結果) | midpoint | 18.038 | — | 0.7213 | 0.8959 |
-| [2中点・直接角度 V1 / Native midpoint and angle V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1#結果) | midpoint-angle | 17.005 | 13.185 | 0.7321 | 0.8815 |
-| [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#結果) | midpoint-derived | 13.642 | — | 0.7497 | 0.9037 |
-| [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#結果) | midpoint-derived-direct | 12.720 | 8.946 | 0.7152 | 0.9016 |
-| [格子4点 V1 / Spatial four-point head V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v1#結果) | spatial-grid | 15.908 | — | 0.7430 | 0.8973 |
-| [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#結果) | grid-angle | 14.767 | — | 0.7428 | 0.8974 |
-| [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#結果) | grid-direct | 11.875 | 8.557 | 0.7573 | 0.8876 |
-| [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#結果) | near-2x | 13.210 | — | 0.6947 | 0.9022 |
-| [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#結果) | entrance-only | 13.826 | — | 0.7197 | 0.9006 |
-| [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#結果) | lightweight | 13.981 | — | 0.7404 | 0.8911 |
-| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobilenetv2_100 | 14.677 | — | 0.7203 | 0.8615 |
-| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobilenetv3_small_100 | 17.675 | — | 0.7797 | 0.6897 |
-| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobilenetv4_conv_small | 14.127 | — | 0.7955 | 0.6813 |
-| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobileone_s0 | 14.116 | — | 0.7593 | 0.9079 |
-| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | tf_efficientnet_lite0 | 14.395 | — | 0.7343 | 0.8891 |
-| [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#結果) | joint-from-start | 13.728 | — | 0.7127 | 0.8987 |
-| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#結果) | bff2d04da83bd7228a6b (imvisible-v2 / four-point-direct / near-2x) | 10.568 | 7.884 | 0.6520 | 0.9159 |
-| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#結果) | c45ac4469f8fb3f4098a (none / midpoint-direct / entrance) | 10.886 | 8.298 | 0.7353 | 0.8868 |
-| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#結果) | d21508ea0eae35a732a4 (imvisible-v1 / grid-direct / uniform) | 11.493 | 8.153 | 0.7409 | 0.9082 |
-| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | bff2d04da83bd7228a6b (imvisible-v2 / four-point-direct / near-2x) | 10.568 | 7.884 | 0.6520 | 0.9159 |
-| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | b9f6f284ff2ae6c061c5 (imvisible-v1 / midpoint-direct / uniform) | 10.845 | 8.075 | 0.7429 | 0.9035 |
-| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | c45ac4469f8fb3f4098a (none / midpoint-direct / entrance) | 10.886 | 8.298 | 0.7353 | 0.8868 |
-| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | 0c74447ac61a7cdab97c (none / grid-direct / entrance) | 11.302 | 7.844 | 0.7351 | 0.8997 |
-| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#結果) | d21508ea0eae35a732a4 (imvisible-v1 / grid-direct / uniform) | 11.493 | 8.153 | 0.7409 | 0.9082 |
-| [深度欠損マスク / Missing-depth mask](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-missing-mask-v1#結果) | missing-mask-corrected | 10.081 | — | 0.7398 | 0.9389 |
-| [統合探索 V3（修正マスク・総合順位） / Integrated search V3 (corrected mask, overall ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v3#結果) | 225dc4fbfc54de6f1c47 (imvisible-v2 / four-point-direct / near-2x) | 8.110 | 6.473 | 0.7331 | 0.9352 |
-| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | 225dc4fbfc54de6f1c47 (imvisible-v2 / four-point-direct / near-2x) | 8.110 | 6.473 | 0.7331 | 0.9352 |
-| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | be08ed204bff53cf5c09 (imvisible-v1 / midpoint-direct / uniform) | 8.741 | 6.691 | 0.7359 | 0.9332 |
-| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | 3498d9f58b24f939cd76 (none / grid-direct / entrance) | 8.794 | 6.529 | 0.7483 | 0.9330 |
-
-[ImVisible信号識別v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#結果) のGT/rawは3 seedで評価済み。v2の分離方式と比較し、自前のGreen適合率は89.74%→93.86%、再現率は83.33%→82.54%、macro F1は0.9111→0.9151。ImVisibleのmacro F1は0.9008→0.9012、Red再現率は88.66%→85.25%だった。自前の2点角度・2～5 m深度は平均でほぼ同じ。外部Red再現率とseed間差を踏まえ、統合候補ではv2の分離方式を維持する。
-
-Signal V3 completed GT/raw evaluation. Against V2, in-house Green precision improved from 89.74% to 93.86% while recall changed from 83.33% to 82.54%. ImVisible macro F1 remained near 0.901 and Red recall declined from 88.66% to 85.25%. Near-range depth and point-angle MAE were essentially unchanged on average. The existing integration candidate retains the V2 separate pass.
-
-### 考察 / Interpretation
-
-GT/rawの近距離重み付けは、元のmain-onlyに対し2～5 m RMSEを0.7453 mから0.6947 mに改善した。欠損マスクの単独変更は、2点角度MAEを13.534°から10.081°、信号macro F1を0.9057から0.9389に改善した。統合の修正マスク条件は修正マスクの対照と比較する。
-
-For GT/raw, near-range weighting improved 2–5 m RMSE from 0.7453 m to 0.6947 m against the original main-only control. Changing only the depth mask improved the angle MAE from 13.534° to 10.081° and macro F1 from 0.9057 to 0.9389. Compare corrected-mask integrated runs against the corrected-mask control.
-
-## TFLite変換 / TFLite export
-
-FP32・FP16の変換手順は [TFLite変換](TFLITE_EXPORT.md) を参照してください。
-See [TFLite export](TFLITE_EXPORT.md) for FP32 and FP16 conversion.
-
-保存済みの [TFLite評価一覧](TFLITE_RESULTS.md) では、実験25ブランチ中17で全テスト評価を確認した。統合V3/V4の共通1位はFP16で10.96 MiB、2点角度MAE 8.108°、2～5 m RMSE 0.7334 m、自前信号macro F1 0.9352。局所的な深度差と未評価の構成も一覧に記載した。
-
-See the [saved TFLite evaluation index](TFLITE_RESULTS.md) for branch coverage, FP32/FP16 accuracy and file sizes, and depth conversion discrepancies.
+[評価一覧 / Evaluation results](https://github.com/ryosei0905/SparseCompletion_v2/blob/main/TFLITE_RESULTS.md)
