@@ -1,5 +1,50 @@
 # 深度欠損マスク修正版の統合モデル V4 / Integrated model V4 with corrected depth masking
 
+## 日本語 / Japanese
+
+### 目的
+
+欠損マスクを修正した条件でタスク別順位の候補を評価する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。比較表では新規候補と、既存学習を再利用した構成を区別する。 起動ファイルは START_INTEGRATED.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | main-only-control | 対照 / Control | 10.081 | — | 0.7398 | 0.9389 | 1.7253 |
+| gt/raw | 225dc4fbfc54de6f1c47 (imvisible-v2 / four-point-direct / near-2x) | 再利用 / Reused | 8.110 | 6.473 | 0.7331 | 0.9352 | 1.7205 |
+| gt/raw | be08ed204bff53cf5c09 (imvisible-v1 / midpoint-direct / uniform) | 探索候補 / Search candidate | 8.741 | 6.691 | 0.7359 | 0.9332 | 1.6939 |
+| gt/raw | 3498d9f58b24f939cd76 (none / grid-direct / entrance) | 探索候補 / Search candidate | 8.794 | 6.529 | 0.7483 | 0.9330 | 1.7295 |
+
+### 考察
+
+順位1はV3と同じ学習を再利用し、評価した統合候補中で主要3指標が最良。順位2・3は別の構成として記録した。
+
+## English
+
+### Objective
+
+Test task-ranked integrated candidates with corrected depth masking.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. The table labels controls and reused runs. Launcher START_INTEGRATED.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw.
+
+### Discussion
+
+Rank one reuses V3's training and led the integrated candidates on all three main metrics. Ranks two and three use distinct configurations.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 **基準②で候補を選ぶ。信号はmacro F1、角度は2点角度MAE、深度は2～5 m RMSEで順位付けした統合V2の候補を使用する。残りの5項目は総合スコアで順位付けする。**
 
 ## 実験設計
