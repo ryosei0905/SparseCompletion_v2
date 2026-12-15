@@ -1,5 +1,48 @@
 # 入口の局所深度損失 / Local entrance depth supervision
 
+## 日本語 / Japanese
+
+### 目的
+
+入口近傍の深度損失の追加だけを比較する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_DEPTH_ENTRANCE.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw, pseudo/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | entrance-only | 本学習 / Trained | 13.826 | — | 0.7197 | 0.9006 | 2.8160 |
+| pseudo/raw | entrance-only | 本学習 / Trained | 9.815 | — | 1.3994 | 0.9274 | 2.2689 |
+
+### 考察
+
+GT/rawの2～5 m RMSEは0.7453 mから0.7197 mに改善。角度MAEと信号macro F1は小幅に悪化した。表のRMSEは距離帯全体を示す。
+
+## English
+
+### Objective
+
+Isolate the effect of entrance-local depth supervision.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_DEPTH_ENTRANCE.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw, pseudo/raw.
+
+### Discussion
+
+GT/raw 2–5 m RMSE fell from 0.7453 m to 0.7197 m, with small angle and signal regressions. The displayed RMSE covers the whole depth band.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#入口損失の学習手順) | [English](#entrance-loss-training)
 
 ## 入口損失の学習手順
