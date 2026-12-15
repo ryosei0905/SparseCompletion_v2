@@ -1,5 +1,48 @@
 # 格子特徴を使う4点座標と直接角度ヘッド V2 / Spatial-grid four-point head and independent angle V2
 
+## 日本語 / Japanese
+
+### 目的
+
+同じ格子特徴・4点出力で、独立角度ヘッドの追加を比較する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_ANGLE_SPATIAL_GRID.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | grid-angle | 本学習 / Trained | 14.767 | — | 0.7428 | 0.8974 | 2.7533 |
+| gt/raw | grid-direct | 本学習 / Trained | 11.875 | 8.557 | 0.7573 | 0.8876 | 2.7629 |
+
+### 考察
+
+直接角度を加えると2点由来MAEは14.767°から11.875°。信号macro F1と近距離RMSEは小幅に悪化した。
+
+## English
+
+### Objective
+
+Compare the same spatial four-point model with and without a direct angle head.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_ANGLE_SPATIAL_GRID.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw.
+
+### Discussion
+
+The direct head changed point-angle MAE from 14.767° to 11.875°, with small regressions in near-depth and signal macro F1.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#比較設計) · [English](#experiment-design)
 
 ## 比較設計
@@ -125,7 +168,7 @@ Rerun the same command on the same branch to resume from its saved state. Comple
 
 ### 結果
 
-格子ありの本学習は未実施。以下は保存済み対照のテスト3 seed平均。
+格子ありのGT/raw・Pseudo/rawを評価済み。以下は保存済み対照のテスト3 seed平均。
 
 | 条件 | 2中点角度MAE (°) | 2～5 m深度RMSE (m) | 信号macro F1 |
 | --- | ---: | ---: | ---: |
@@ -154,7 +197,7 @@ The four conditions are GT/raw, GT/canonical, pseudo/raw, and pseudo/canonical. 
 
 ### Results
 
-Grid training is pending. The table above lists the saved three-seed means of the matched controls in angle, near-range depth, and signal macro F1.
+GT/raw and Pseudo/raw grid evaluation is complete. The table above lists the saved three-seed means of the matched controls in angle, near-range depth, and signal macro F1.
 
 ### Interpretation
 
