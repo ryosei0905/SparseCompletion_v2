@@ -19,22 +19,36 @@
 
 ## 結果
 
-GT/rawの `baseline` は共通1位の既存学習（構成ID `225dc4fbfc54de6f1c47`）。自前テストは1,074枚、ImVisibleテストは1,044枚。表は3 seed平均のTFLite評価で、新しい3構成の本学習とテストは開始待ち。
+GT/rawで新規9試行が各100エポックに到達した。共通1位（`225dc4fbfc54de6f1c47`）の保存済み3試行と合わせ、検証で選定した12個の重みのSHA-256を照合した。以下はPyTorchの自前テスト1,074枚とImVisibleテスト1,044枚での3 seed平均。
 
-| 形式 | 容量 | 2点角度MAE | 直接角度MAE | 2〜5 m RMSE | 自前信号macro F1 | ImVisible macro F1 |
+| 構成 / Profile | 2点角度MAE (°) ↓ | 直接角度MAE (°) ↓ | 全距離RMSE (m) ↓ | 2–5 m RMSE (m) ↓ | 自前信号macro F1 ↑ | ImVisible macro F1 ↑ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| FP32 | 21.79 MiB | 8.110° | 6.473° | 0.7331 m | 0.9352 | 0.9247 |
-| FP16 | 10.96 MiB | 8.108° | 6.473° | 0.7334 m | 0.9352 | 0.9244 |
+| baseline | **8.110** | 6.473 | 1.7205 | 0.7331 | **0.9352** | **0.9247** |
+| encoder | 9.084 | 7.046 | 1.7792 | 0.7240 | 0.9092 | 0.8765 |
+| decoder | 8.295 | **6.334** | **1.6987** | **0.6900** | 0.9342 | 0.9200 |
+| encoder-decoder | 9.181 | 7.281 | 1.7781 | 0.7530 | 0.9195 | 0.8936 |
 
-[保存済みのTFLite評価一覧](https://github.com/ryosei0905/SparseCompletion_v2/blob/main/TFLITE_RESULTS.md)
+| 構成 / Profile | 全距離 δ₁ | 0.5–5 m δ₁ | 2–5 m δ₁ | 5–10 m δ₁ | 10–20 m δ₁ | 推定入口位置の2–5 m MAE / Predicted entrance MAE (m) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline | 86.39% | 90.43% | 91.73% | 85.25% | 77.21% | 0.925 |
+| encoder | 84.37% | 89.64% | 90.95% | 82.10% | 74.03% | 0.998 |
+| decoder | 86.32% | 90.66% | 92.00% | 85.01% | 76.83% | 0.932 |
+| encoder-decoder | 84.20% | 88.88% | 90.09% | 82.30% | 75.03% | 1.287 |
 
-初期化した `encoder-decoder` は6出力を保ったままFP32 6.92 MiB・FP16 3.48 MiBに変換できた。FP16の容量は上表の共通1位より約68%小さい。学習後の精度と処理時間は今後計測する。
+| 構成 / Profile | 自前Green precision | 自前Green recall | 自前Green F1 |
+| --- | ---: | ---: | ---: |
+| baseline | 92.50% | 86.51% | 89.26% |
+| encoder | 93.72% | 80.16% | 86.34% |
+| decoder | 94.16% | 87.30% | 90.53% |
+| encoder-decoder | 95.45% | 83.33% | 88.98% |
+
+既存の共通1位のTFLiteはFP32 21.79 MiB、FP16 10.96 MiB。新規構成の学習済みTFLite変換・評価と端末実測は未実施。初期化した `encoder-decoder` の変換確認はFP32 6.92 MiB、FP16 3.48 MiB。 [保存済みのTFLite評価一覧](https://github.com/ryosei0905/SparseCompletion_v2/blob/main/TFLITE_RESULTS.md)
 
 ## 考察と採用判断
 
-従来のエンコーダー・デコーダー単独比較と共通1位では学習条件が異なる。今回の2×2ではエンコーダーだけ、デコーダーだけ、両方を変更した結果を同じ対照に照合し、組み合わせで精度が落ちるかも確認する。
+EfficientNet-B0と軽量デコーダーの組み合わせが、精度と軽さを両立する候補。推論時パラメータは30.9%減り、2〜5 m RMSEは3 seedすべてで改善して平均4.31 cm低下した。直接角度MAEは0.139°改善した。2点角度MAEは平均0.185°増加し、seed 43で9.816°だった。推定入口位置での距離MAEは0.925 mから0.932 mで、画像全体の近距離RMSEほどの改善は得られなかった。
 
-容量に加え、TFLiteでクラス別precision・recall・F1、2点角度と直接角度のMAE、2〜5 m深度RMSEを確認する。主指標が対照と同等以上で小さい構成を優先し、指標間にトレードオフがあればseedごとの差も併記する。PCのCPU時間は同一設定の中央値・P90を比較する。スマートフォンの速度は対象端末で計測する。
+自前の信号macro F1は0.0010、ImVisibleは0.0048低下した一方、自前Greenの適合率・再現率・F1は上がった。MobileOne-S0への変更を含む2構成は、共通1位より2点角度MAEが大きく、自前とImVisibleの信号macro F1も低かった。軽量デコーダーの採否には、学習済みTFLiteでの精度・容量と実機速度を確認する。
 
 ## 実行方法 / Usage
 
@@ -67,8 +81,8 @@ Train the four architectures in the table above with the shared winner’s proto
 
 ## Results
 
-The first table of results records the known FP32 and FP16 baselines for GT/raw from the shared winner. An initialized model with both replacements exported successfully with all six outputs (6.92 MiB FP32 and 3.48 MiB FP16). Accuracy and latency of the modified architectures still require training and evaluation.
+The nine new GT/raw trials completed 100 epochs each. The tables above report three-seed PyTorch test means on 1,074 in-house images and 1,044 ImVisible images. Checksums of all 12 selected checkpoints matched the validation records. TFLite conversion and evaluation of the new trained models and phone measurements are pending. The initialized model with both replacements exported successfully (6.92 MiB FP32 and 3.48 MiB FP16).
 
 ## Interpretation
 
-The previous isolated branch results motivate the choice of components. The matched factorial comparison measures their effects on the same integrated training protocol, including whether the changes interact. Compare file size, TFLite latency, class-level signal results, angle MAE and 2–5 m depth RMSE. Prefer a smaller model that matches or improves the primary metrics and report seed-level differences and trade-offs. Measure deployment speed on the target phone.
+EfficientNet-B0 with the lightweight decoder is the leading size–accuracy candidate. It uses 30.9% fewer inference parameters and improves 2–5 m RMSE in all three paired seeds (4.31 cm on average). Direct angle MAE improves by 0.139°, while two-point angle MAE increases by 0.185° on average. Predicted entrance MAE stays near 0.93 m. In-house and ImVisible macro F1 decline by 0.0010 and 0.0048 respectively, while in-house Green precision and recall rise. Both MobileOne variants have higher two-point angle MAE and lower signal macro F1 than the shared winner. The deployment decision requires trained TFLite accuracy, size, and measured latency on the target phone.
