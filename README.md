@@ -80,6 +80,7 @@ Run the launcher from the selected branch. Wait for active training before switc
 | [Aug · photometric-flip](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 13.883 | — | 0.787 | 0.9043 |
 | [ImVisible v1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) | 13.995 | — | 0.718 | 0.8999 |
 | [ImVisible v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 13.611 | — | 0.734 | 0.9111 |
+| [ImVisible v3 混合 / Mixed](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#結果) | 13.603 | — | 0.734 | 0.9151 |
 | [4点＋角度損失 / Four corners + angle loss（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height) | 11.612 | — | 0.738 | 0.9055 |
 | [2中点＋直接角度 / Midpoints + direct angle（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height) | 14.904 | 11.435 | 0.748 | 0.8810 |
 | [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | 14.501 | — | 0.735 | 0.8895 |
@@ -126,6 +127,7 @@ Representative GT/raw profiles on the same 1,074-image in-house test. Values are
 | [Aug · photometric-flip](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1) | 13.883 | — | 0.787 | 0.9043 |
 | [ImVisible v1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1) | 13.995 | — | 0.718 | 0.8999 |
 | [ImVisible v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 13.611 | — | 0.734 | 0.9111 |
+| [ImVisible v3 混合 / Mixed](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#結果) | 13.603 | — | 0.734 | 0.9151 |
 | [4点＋角度損失 / Four corners + angle loss（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height) | 11.612 | — | 0.738 | 0.9055 |
 | [2中点＋直接角度 / Midpoints + direct angle（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height) | 14.904 | 11.435 | 0.748 | 0.8810 |
 | [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | 14.501 | — | 0.735 | 0.8895 |
@@ -181,7 +183,9 @@ The table contains three-seed GT/raw means on the 1,074-image final test set. Ot
 | [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | be08ed204bff53cf5c09 (imvisible-v1 / midpoint-direct / uniform) | 8.741 | 6.691 | 0.7359 | 0.9332 |
 | [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#結果) | 3498d9f58b24f939cd76 (none / grid-direct / entrance) | 8.794 | 6.529 | 0.7483 | 0.9330 |
 
-[ImVisible信号識別v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3) は評価待ち。v2と同じ外部画像を使い、分離バッチと混合バッチを比較する。
+[ImVisible信号識別v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#結果) のGT/rawは3 seedで評価済み。v2の分離方式と比較し、自前のGreen適合率は89.74%→93.86%、再現率は83.33%→82.54%、macro F1は0.9111→0.9151。ImVisibleのmacro F1は0.9008→0.9012、Red再現率は88.66%→85.25%だった。自前の2点角度・2～5 m深度は平均でほぼ同じ。外部Red再現率とseed間差を踏まえ、統合候補ではv2の分離方式を維持する。
+
+Signal V3 completed GT/raw evaluation. Against V2, in-house Green precision improved from 89.74% to 93.86% while recall changed from 83.33% to 82.54%. ImVisible macro F1 remained near 0.901 and Red recall declined from 88.66% to 85.25%. Near-range depth and point-angle MAE were essentially unchanged on average. The existing integration candidate retains the V2 separate pass.
 
 ### 考察 / Interpretation
 
