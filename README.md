@@ -1,10 +1,51 @@
-# 指定のmain-onlyと距離帯別RMSEを比較 / Zoned RMSE against the original main-only
+# 距離帯別RMSEの比較 / Depth loss with zoned RMSE
 
-対照は `2026-12-01-auxiliary-task-ablation-v1` のbbox・高さなし `main-only`（GT/raw、GT/canonical、Pseudo/raw、Pseudo/canonical）。各条件の保存済み対照を再利用する。センサ深度マスクは指定ブランチの学習時と同じ実装を使う。
+[日本語](#日本語) | [English](#english)
 
-学習で変更するのは `SoftDelta + 0.25 × 帯別RMSE` の追加項だけ。0.5～5 m、5～10 m、10～20 m（下端を含み上端を除く）について、有効な画素のある帯のRMSEを画像ごとに等重みで平均し、対象画素のある画像間で平均する。GTではセンサ深度、Pseudoでは既存の擬似深度だけを教師にする。
+## 日本語
 
-同じfinal分割、4点回帰、EfficientNet-B0、標準デコーダー、最初の5エポックの深度のみの学習を使う。各条件はseed 42・43・44で各100エポック、FP32、バッチ32。採用重みは元の対照と同じ検証総合スコアで選ぶ。
+### 目的
+
+[補助タスク比較の `main-only`](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1)（bbox・カメラ高さなし）を対照に、距離帯別RMSEを深度損失に加える効果を調べる。実用上重視する2～5 mの改善幅と、横断歩道角度・信号識別への影響を評価する。
+
+### 方法
+
+既存の深度損失に `0.25 × 距離帯別RMSE` を加えた。0.5～5 m、5～10 m、10～20 mのうち有効画素がある帯を画像ごとに等重みで平均し、対象画像間で平均する。下端を含み、上端を除く。元の深度欠損マスク、モデル構成、データ分割、共通の検証スコアによる重み選定を対照に合わせた。GTはセンサ深度、Pseudoは既存の擬似深度を訓練時の教師に使う。
+
+EfficientNet-B0、標準深度デコーダー、4点回帰、深度のみの最初の5エポックという構成。各条件はseed 42・43・44で各100エポック、FP32、バッチ32。自前の `final` は訓練3,727枚・検証528枚・テスト1,074枚。
+
+### 結果
+
+**実行済みはGT/rawの3 seedのみ。** GT/canonical・Pseudo/raw・Pseudo/canonicalは実行可能で、評価待ち。検証で採用したエポックは、seed 42・43・44の順に、対照が72・69・79、帯別RMSEありが72・73・73。以下は同じテストセットでの3 seed平均。差は「帯別RMSEあり − 対照」。
+
+| 指標 | main-only | 帯別RMSEあり | 差 |
+| --- | ---: | ---: | ---: |
+| 全体深度RMSE (m) ↓ | 2.764849 | 2.699780 | −0.065069 |
+| 0.5～5 m深度RMSE (m) ↓ | 0.764469 | 0.757456 | −0.007012 |
+| 2～5 m深度RMSE (m) ↓ | 0.745333 | 0.735448 | −0.009885 |
+| 5～10 m深度RMSE (m) ↓ | 1.897800 | 1.866275 | −0.031525 |
+| 10～20 m深度RMSE (m) ↓ | 5.365949 | 5.211160 | −0.154789 |
+| 2中点角度MAE (°) ↓ | 13.533969 | 14.500816 | +0.966846 |
+| 正解中心線32 px以上の角度MAE (°) ↓ | 11.884737 | 12.797217 | +0.912480 |
+| 信号macro F1 ↑ | 0.905678 | 0.889519 | −0.016158 |
+
+| 信号クラス | 対照の適合率 / 再現率 / F1 | 帯別RMSEありの適合率 / 再現率 / F1 |
+| --- | --- | --- |
+| No-Light（951枚） | 0.9800 / 0.9951 / 0.9875 | 0.9753 / 0.9958 / 0.9854 |
+| Red（81枚） | 0.9320 / 0.8354 / 0.8809 | 0.9426 / 0.8148 / 0.8740 |
+| Green（42枚） | 0.9268 / 0.7857 / 0.8487 | 0.9201 / 0.7222 / 0.8091 |
+
+| seed | 2～5 m深度RMSE差 (m) | 2中点角度MAE差 (°) | 信号macro F1差 |
+| --- | ---: | ---: | ---: |
+| 42 | +0.007674 | +1.613491 | −0.007821 |
+| 43 | −0.027785 | +0.292150 | +0.004229 |
+| 44 | −0.009543 | +0.994897 | −0.044883 |
+
+### 考察
+
+全体深度と10～20 mのRMSEは全seedで改善した。2～5 mの改善は平均約1.0 cmで、seed 42では約0.8 cm悪化した。今回は各帯を等重みで扱うため、近距離の精度改善に特化した比較は別途必要になる。角度は全seedで悪化し、正解中心線が32 px以上の対象に絞っても平均0.91°悪化した。信号ではGreenの再現率が6.35ポイント低下し、テスト画像42枚に対するGreen→No-Lightの誤分類がseed平均で7.0枚から10.0枚に増えた。近距離の小幅な改善と角度・信号の低下を踏まえ、GT/rawの統合候補には現時点で採用せず、`main-only` を維持する。
+
+### 学習手順
 
 ```powershell
 .\START_DEPTH_ZONED_RMSE.cmd --verify --condition all
@@ -12,9 +53,29 @@
 .\START_DEPTH_ZONED_RMSE.cmd --condition gt/raw pseudo/raw
 ```
 
-引数なしではGT/rawを学習する。全4条件の新規学習は12 seed分。`--verify` で対照のコード、データ、採用重みを照合する。中断後は同じ起動引数で再開できる。各条件の `.local/depth_zoned_rmse_main_only_v1/<条件>/comparison.csv` と `comparison.json` にseed別の差と3 seed平均を出力する。
+引数なしではGT/rawを学習する。全4条件の新規学習は12 seed分。中断後は同じ起動引数で再開できる。各条件の `.local/depth_zoned_rmse_main_only_v1/<条件>/comparison.csv` と `comparison.json` にseed別の差と3 seed平均を出力する。
 
-The paired controls are the four archived main-only conditions from the auxiliary-task ablation. The original sensor mask, dataset and checkpoint selection are shared with the treatments. The only training change is the extra V19-style zoned RMSE term at weight 0.25. Pseudo conditions apply both depth losses to the existing pseudo labels. The output directory is separate from the earlier corrected-mask experiment.
+## English
+
+### Objective
+
+Measure how adding a zoned depth RMSE term to the archived bbox-free, height-free [`main-only` control](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1) affects depth at 2–5 m, crosswalk orientation, and signal classification.
+
+### Method
+
+Add `0.25 × zoned RMSE` to SoftDelta. Compute RMSE over occupied bands of 0.5–5, 5–10, and 10–20 m, average the bands equally within each image, and then average the eligible images. Keep the control’s original sensor mask, model, final split, and validation checkpoint rule. Use EfficientNet-B0, the standard depth decoder, four-corner regression, and five depth-only warm-up epochs. Each condition uses seeds 42/43/44, 100 epochs per seed, FP32, and batch size 32. The shared final split contains 3,727 training, 528 validation, and 1,074 test images.
+
+### Results
+
+GT/raw completed all three seeds. GT/canonical, Pseudo/raw, and Pseudo/canonical are available for training and awaiting evaluation. The matched test means were 2.764849 → 2.699780 m for overall depth RMSE, 0.745333 → 0.735448 m for 2–5 m RMSE, and 5.365949 → 5.211160 m for 10–20 m RMSE. Orientation MAE rose from 13.533969° to 14.500816°, and signal macro F1 fell from 0.905678 to 0.889519. The Japanese section includes the full paired, distance-band, and per-class tables.
+
+### Discussion
+
+Overall depth RMSE and 10–20 m RMSE improved for all three seeds. The nearer 2–5 m band improved by about 1 cm on average and regressed for seed 42. Orientation regressed for all seeds, and the subset with reference centerlines of at least 32 pixels also regressed. Green recall fell by 6.35 percentage points. These GT/raw results support retaining `main-only` as the integration candidate.
+
+### How to train
+
+Run `START_DEPTH_ZONED_RMSE.cmd` for GT/raw, or append `--condition all` for all four conditions. Add `--verify` to check the selected controls without training. Rerun the same command to resume. Paired outputs are saved under `.local/depth_zoned_rmse_main_only_v1/<condition>/`.
 
 # bboxとカメラ高さの補助タスク検証 / Bounding box and camera height ablation
 
