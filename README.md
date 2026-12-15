@@ -1,5 +1,48 @@
 # 深度デコーダーの軽量化 / Lightweight depth decoder
 
+## 日本語 / Japanese
+
+### 目的
+
+B0を共通にし、深度デコーダーの軽量化で精度がどの程度変わるか調べる。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_DEPTH_LIGHTWEIGHT.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw, pseudo/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | lightweight | 本学習 / Trained | 13.981 | — | 0.7404 | 0.8911 | 2.7847 |
+| pseudo/raw | lightweight | 本学習 / Trained | 9.959 | — | 1.4171 | 0.9315 | 2.2640 |
+
+### 考察
+
+GT/rawの近距離RMSE差は約0.5 cm。角度MAEは約0.45°増え、信号macro F1は0.9057から0.8911に低下した。
+
+## English
+
+### Objective
+
+Hold B0 fixed and assess the accuracy of a lighter depth decoder.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_DEPTH_LIGHTWEIGHT.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw, pseudo/raw.
+
+### Discussion
+
+GT/raw near-depth RMSE changed by roughly 0.5 cm. Point-angle MAE increased about 0.45° and macro F1 fell from 0.9057 to 0.8911.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#軽量化の学習手順) | [English](#lightweight-decoder-training)
 
 ## 軽量化の学習手順
