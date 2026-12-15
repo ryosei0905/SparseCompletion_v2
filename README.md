@@ -1,5 +1,48 @@
 # 2中点と直接角度ヘッド V2 / Two midpoints and an independent angle head V2
 
+## 日本語 / Japanese
+
+### 目的
+
+2中点座標と中点由来の角度を教師とし、独立角度ヘッドの寄与を測る。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_ANGLE_NATIVE.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | midpoint-derived | 本学習 / Trained | 13.642 | — | 0.7497 | 0.9037 | 2.7953 |
+| gt/raw | midpoint-derived-direct | 本学習 / Trained | 12.720 | 8.946 | 0.7152 | 0.9016 | 2.8088 |
+
+### 考察
+
+直接角度を加えると、2点角度MAEは13.642°から12.720°、近距離RMSEは0.7497 mから0.7152 mに改善し、信号macro F1は0.9037から0.9016に変化した。
+
+## English
+
+### Objective
+
+Test the independent angle head with midpoint coordinates and a derived-angle loss.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_ANGLE_NATIVE.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw.
+
+### Discussion
+
+Adding the direct head improved point-angle MAE from 13.642° to 12.720° and near-depth RMSE from 0.7497 m to 0.7152 m, while macro F1 changed from 0.9037 to 0.9016.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#比較設計) · [English](#experiment-design)
 
 ## 比較設計
@@ -141,7 +184,7 @@ Compare angle supervision and outputs on the [main-only control](https://github.
 
 ### Results
 
-Results under the unified setup are pending. Comparisons and selected weights will be written to `.local/angle_native_geometry_main_only_v1/`. The results with bbox and camera height are available in [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height).
+GT/raw and Pseudo/raw were evaluated. Comparisons and selected weights are stored in `.local/angle_native_geometry_main_only_v1/`. The results with bbox and camera height are available in [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height).
 
 ### Interpretation
 
