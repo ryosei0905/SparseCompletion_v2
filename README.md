@@ -1,5 +1,47 @@
 # マルチタスク学習の開始時期 / Multitask loss schedule
 
+## 日本語 / Japanese
+
+### 目的
+
+深度先行5エポックと初回からの共同学習を比較する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_PIPELINE_SCHEDULE.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | joint-from-start | 本学習 / Trained | 13.728 | — | 0.7127 | 0.8987 | 2.8033 |
+
+### 考察
+
+初回からの共同学習で2～5 m深度は0.7453 mから0.7127 mへ改善し、角度と信号は小幅に後退した。
+
+## English
+
+### Objective
+
+Compare five depth-only warm-up epochs against joint training from epoch one.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_PIPELINE_SCHEDULE.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw.
+
+### Discussion
+
+Joint training improved near-depth RMSE from 0.7453 m to 0.7127 m with small regressions in angle and macro F1.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#学習順序の比較) | [English](#training-schedule-comparison) | [派生元の近距離深度実験 / Parent experiment](#近距離実験の学習手順)
 
 ## 学習順序の比較
@@ -26,7 +68,7 @@
 
 `--verify` は読み取りのみ。引数なしで対照を照合し、新規条件を3 seed学習して評価する。中断後は同じコマンドで保存済みエポックから再開する。比較結果は元のチェックアウトの `.local/pipeline_schedule_v1/gt_raw/` に保存する。`comparison.csv`／`comparison.json` はテスト結果、`validation_curve.csv` は検証曲線、`joint-from-start/` はログ・重み・選定記録。
 
-**実験状況**　実装と既存対照の照合が完了。本学習の結果は実行後に上記へ保存される。
+**実験状況**　GT/rawの比較を評価済み。
 
 ## Training schedule comparison
 
