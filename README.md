@@ -26,6 +26,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [旧4点＋補助損失 / Historical four-point study](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height#学習手順--how-to-train) | `START_ANGLE_FOUR_POINT.cmd` |
 | [旧2中点・直接角度 / Historical native geometry](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height#学習手順--how-to-train) | `START_ANGLE_NATIVE.cmd` |
 | [格子ヘッド / Spatial-grid head](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v1#学習手順--how-to-train) | `START_ANGLE_SPATIAL_GRID.cmd` |
+| [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#学習手順) | `START_DEPTH_ZONED_RMSE.cmd` |
 
 起動コマンドは切り替えたブランチで実行します。学習中の切り替えは避け、中断した場合は同じブランチ・同じコマンドで再開してください。
 
@@ -48,6 +49,7 @@ Run the launcher from the selected branch. Wait for active training before switc
 | [信号識別v2　ImVisibleの無点灯を追加](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 外部16枚の内訳を赤4・青4・無点灯8枚に変更 |
 | [4点座標を維持した角度学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1) | 4点を維持し、中点座標・角度の補助損失を比較 |
 | [2中点・直接角度を出力する学習](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1) | 4点回帰を2中点・直接角度・両方の出力に置換 |
+| [距離帯別RMSEの効果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | bbox・カメラ高さなしの `main-only` に `0.25 × 距離帯別RMSE` を追加 |
 
 共通データは `final`（訓練3,727枚、検証528枚、テスト1,074枚）。各試行は100エポック、seed 42／43／44、FP32（TF32無効）、自前画像32枚／更新。検証では移入元GT/rawの100エポック目の3 seed平均を参照し、角度MAE・2〜5 m深度RMSE・信号macro F1の相対改善率の平均で重みを選んだ。各READMEに実行済み条件、評価結果と起動手順へのリンクがある。
 
@@ -66,10 +68,13 @@ Run the launcher from the selected branch. Wait for active training before switc
 | [ImVisible v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 13.611 | — | 0.734 | 0.9111 |
 | [4点＋角度損失 / Four corners + angle loss（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height) | 11.612 | — | 0.738 | 0.9055 |
 | [2中点＋直接角度 / Midpoints + direct angle（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height) | 14.904 | 11.435 | 0.748 | 0.8810 |
+| [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | 14.501 | — | 0.735 | 0.8895 |
 
 ### 考察
 
 旧構成（bbox・高さあり）のGT/rawでは、角度の損失を追加すると、移入元の13.719°から11.612°に改善した。信号v2では、外部画像なしの `main-only` に比べ自前macro F1が0.9057→0.9111に上がった。これらは個別実験の成績で、角度の変更と信号の変更を1つのモデルで併用した成績は評価していない。
+
+距離帯別RMSEを加えたGT/rawでは、`main-only` に対して全体深度RMSEが2.764849→2.699780 m、10～20 mが5.365949→5.211160 mに改善した。2～5 mは0.745333→0.735448 mで、改善したのは3 seed中2つ。角度は3 seedとも悪化し、信号macro F1は0.905678→0.889519、Green再現率は78.57%→72.22%に低下した。この比較では `main-only` を統合候補として維持する。 [距離帯・クラス・seed別の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#結果)
 
 [旧リポジトリの研究履歴](https://github.com/ryosei0905/SparseCompletion_v1) · [移入元プロジェクト](https://github.com/godofinvoker44/SparseCompletion)
 
@@ -90,6 +95,7 @@ This project studies a single model for pedestrian signal state, crosswalk orien
 | [Signal V2 with No-Light ImVisible images](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | Change the external batch to four Red, four Green, and eight No-Light images |
 | [Angle supervision with four-corner outputs](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1) | Keep four-corner regression and compare midpoint and orientation losses |
 | [Native midpoint and direct-angle outputs](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v1) | Replace four-corner regression with midpoint, direct-angle, or combined outputs |
+| [Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | Add `0.25 × zoned RMSE` to the bbox-free, height-free `main-only` control |
 
 The shared `final` split has 3,727 training, 528 validation, and 1,074 test images. Each run uses 100 epochs, seeds 42/43/44, FP32 with TF32 disabled, and 32 in-house images per update. Checkpoints are chosen on validation by the mean relative improvement in orientation MAE, 2–5 m depth RMSE, and signal macro F1, relative to the three-seed epoch-100 GT/raw reference. Each README identifies completed runs and links to evaluation records and launch instructions.
 
@@ -108,10 +114,13 @@ Representative GT/raw profiles on the same 1,074-image in-house test. Values are
 | [ImVisible v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) | 13.611 | — | 0.734 | 0.9111 |
 | [4点＋角度損失 / Four corners + angle loss（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-angle-four-point-v2-bbox-height) | 11.612 | — | 0.738 | 0.9055 |
 | [2中点＋直接角度 / Midpoints + direct angle（旧構成 / Historical）](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height) | 14.904 | 11.435 | 0.748 | 0.8810 |
+| [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1) | 14.501 | — | 0.735 | 0.8895 |
 
 ### Interpretation
 
 In the historical GT/raw setup with bbox and camera-height supervision, adding angle loss reduced the imported model's MAE from 13.719° to 11.612°. Signal V2 improved in-house macro F1 from 0.9057 to 0.9111 relative to the no-external-data main-only control. The combined effect of both changes remains an open experiment.
+
+In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2.699780 m and 10–20 m RMSE from 5.365949 to 5.211160 m. At 2–5 m it improved two of three seeds, with a mean change from 0.745333 to 0.735448 m. Orientation regressed in all seeds, signal macro F1 fell from 0.905678 to 0.889519, and Green recall fell from 78.57% to 72.22%. The matched comparison supports retaining `main-only` for integration. [Paired results by band, class, and seed](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#results)
 
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
 
