@@ -70,7 +70,7 @@ GT/raw 2–5 m RMSE fell from 0.7453 m to 0.7197 m, with small angle and signal 
 
 The entrance-only arm adds Smooth L1 supervision on the predicted depth median around the labelled near-side midpoint to the uniform full-image SoftDelta loss. The clipped patch has a radius of four pixels. It is eligible when at least ten valid reference pixels are present and their median depth lies in `[2, 5)` m. Use sensor targets for GT and the same calibrated targets as the pseudo control for pseudo conditions. The model architecture and the inference path are shared with the uniform control.
 
-Run `START_DEPTH_ENTRANCE.cmd --condition gt/raw` for the planned first comparison, or omit the argument to run all four conditions. Multiple condition names can be listed after `--condition`. Append `--verify` to check inputs and reuse the same command to resume. The common protocol uses 100 epochs per seed, seeds 42/43/44, FP32, batch size 32 and the original validation score. Weighted-run results are pending. Per-condition entrance and multitask comparisons are saved under `.local/depth_entrance_loss_v1`.
+Run `START_DEPTH_ENTRANCE.cmd --condition gt/raw` for the GT/raw comparison, or omit the argument to run all four conditions. Multiple condition names can be listed after `--condition`. Append `--verify` to check inputs and reuse the same command to resume. The common protocol uses 100 epochs per seed, seeds 42/43/44, FP32, batch size 32 and the original validation score. GT/raw and Pseudo/raw results are available in the corresponding depth-study README. Per-condition entrance and multitask comparisons are saved under `.local/depth_entrance_loss_v1`.
 
 ## 先行した近距離重みの検証 / Earlier near-range weighting experiment
 
