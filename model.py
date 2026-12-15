@@ -129,9 +129,17 @@ class MultiTaskNet(nn.Module):
         f5 = self.encoder(x)[-1]
         return self.light_head(self.head_feat(self.gap(f5).flatten(1)))
 
-    def forward(self, x, height_cm=None, use_geometry=False):
+    def forward(self, x, height_cm=None, use_geometry=False, *, external_images=None):
         H, W = x.shape[-2:]
-        feats = self.encoder(x)                # list 5 feature multi-skala
+        B = x.shape[0]
+        external_light = None
+        if external_images is None:
+            feats = self.encoder(x)
+        else:
+            mixed = self.encoder(torch.cat((x, external_images), dim=0))
+            feats = [feature[:B] for feature in mixed]
+            outside = self.gap(mixed[-1][B:]).flatten(1)
+            external_light = self.light_head(self.head_feat(outside))
         f1, f2, f3, f4, f5 = feats[-5], feats[-4], feats[-3], feats[-2], feats[-1]
 
         # ----- depth decoder -----
@@ -147,7 +155,6 @@ class MultiTaskNet(nn.Module):
         # ----- global head -----
         g = self.gap(f5).flatten(1)
         g = self.head_feat(g)
-        B = x.shape[0]
         M, K = self.max_objects, self.n_keypoints
 
         obj         = self.obj_head(g).view(B, M)                       # [B,M] logit
@@ -160,6 +167,8 @@ class MultiTaskNet(nn.Module):
             "keypoints_reg": kpt_reg, 
             "light": light,
         }
+        if external_light is not None:
+            out["external_light"] = external_light
         if hasattr(self, "bbox_head"):
             out["bbox"] = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)
         if hasattr(self, "height_head"):

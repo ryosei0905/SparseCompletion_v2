@@ -50,6 +50,7 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     use_teacher = cfg["depth_source"] == "pseudo"
     profile_name = cfg.get("augmentation_profile")
     augmentation = TrainingAugmentation(profile_name, cfg["seed"]) if profile_name else None
+    mix_external = getattr(external_signal, "mixed", False)
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
@@ -117,7 +118,11 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
             for k in batch:
                 if torch.is_tensor(batch[k]):
                     batch[k] = batch[k].to(device, non_blocking=True)
-            out = model(batch["image"])
+            if mix_external and extra_batches is not None:
+                out, mixed_signal_loss = external_signal.forward_mixed(model, batch["image"], next(extra_batches))
+            else:
+                out = model(batch["image"])
+                mixed_signal_loss = None
 
             if use_teacher:
                 l_depth, _, _ = depth_loss_teacher_only(depth_fn, out["depth"], batch)
@@ -135,11 +140,14 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
 
+            if mixed_signal_loss is not None:
+                loss = loss + mixed_signal_loss
+                agg["external_light"] += mixed_signal_loss.detach().item()
             opt.zero_grad(set_to_none=True)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite training loss')
             loss.backward()
             total = loss.item()
-            if extra_batches is not None:
+            if extra_batches is not None and not mix_external:
                 # Release the self-data graph before the extra encoder pass.
                 extra = external_signal.loss(model, next(extra_batches), device)
                 if not torch.isfinite(extra):

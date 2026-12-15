@@ -146,12 +146,13 @@ def evaluate_signal(model, loader, device):
     return signal_metrics(matrix)
 
 
-def external_tests(dataset, condition, output):
+def external_tests(dataset, condition, output, *, folders=None):
     loader = DataLoader(dataset, batch_size=8, num_workers=2, persistent_workers=True)
     device = baseline.BASE_CFG["device"]
     reports = {}
-    for name, folder in ((CONTROL, aux.OUTPUT / "main-only" / condition.replace("/", "_")),
-                         (TREATMENT, output)):
+    if folders is None:
+        folders = {CONTROL: aux.OUTPUT / "main-only" / condition.replace("/", "_"), TREATMENT: output}
+    for name, folder in folders.items():
         lock = baseline.read_json(folder / "selection_lock.json")
         model = MultiTaskNet(encoder_name=baseline.BASE_CFG["encoder_name"], pretrained=False,
                              max_objects=baseline.BASE_CFG["max_objects"], **MODEL_OPTIONS).to(device).eval()

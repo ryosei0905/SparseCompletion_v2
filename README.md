@@ -1,3 +1,69 @@
+# ImVisibleの混ぜ方の比較 / ImVisible batch mixing
+
+[日本語](#日本語) | [English](#english)
+
+## 日本語
+
+### 目的
+
+ImVisibleを信号学習に加える際、外部画像を自前画像と同じバッチでエンコーダーに通す変更の効果を測る。信号のクラス別適合率・再現率・F1に加え、角度と2～5 mの深度への影響を確認する。
+
+### 方法
+
+共通の対照は [補助タスク比較の `main-only`](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1)（bbox・高さなし、ImVisibleなし）。混ぜ方の効果は、外部画像ありの次の2方式を同じ教師条件・seedで比較して測る。
+
+| 方式 | エンコーダーへの入力 | BatchNorm |
+| --- | --- | --- |
+| `separate-frozen-bn` | 自前32枚と外部16枚を別々に処理する信号v2の方式 | 自前画像で更新し、外部画像の処理中は固定 |
+| `mixed-batch` | 自前32枚と外部16枚を連結し、一度に処理 | 48枚の統計を共有 |
+
+両方式とも、6エポック目から同じ外部画像を **Red 4・Green 4・No-Light 8** の構成で同じ順に抽出する。外部画像の教師は信号のみで、クラス別重みなしのクロスエントロピーに係数 **0.5** を掛ける。自前画像で深度・信号・4点・物体の有無を学習する。合流方式では深度デコーダーに自前画像の特徴だけを渡す。最初の5エポックは自前画像から深度のみを学習する。
+
+`final` の固定分割、欠損マスク、4点出力、画像拡張なし、効率化変更を含まないEfficientNet-B0と標準デコーダー、FP32、100エポック、seed 42/43/44、検証総合スコアによる重み選定をそろえる。分離方式は信号v2の保存済み結果を条件、データ、ソース、採用重みの照合後に再利用する。対応する保存結果がない条件は分離方式も学習する。
+
+### 結果
+
+本学習・評価は未実施。4教師条件の照合を実行済み。実画像32＋16枚とFP32によるGPUの順伝播・逆伝播、およびBatchNormの2経路を確認した。評価では自前 `final` 1,074枚とImVisible 1,044枚を分け、モデル別・seed別・クラス別に記録する。各条件の `comparison.csv` は共通 `main-only` との差、`vs_separate/comparison.csv` は混合方式と分離方式の差、`signal_comparison.json` は両テスト集合での信号指標と混同行列を含む。
+
+### 考察
+
+評価後に記載する。今回の比較で測るのは、一括順伝播とBatchNorm統計の共有を含む混ぜ方の効果。旧V19の外部サンプリングやクラス別損失重みは別の変更として扱う。
+
+### 学習手順
+
+```powershell
+.\START_SIGNAL_IMVISIBLE_MIXING.cmd --verify --condition all
+.\START_SIGNAL_IMVISIBLE_MIXING.cmd --condition gt/raw
+.\START_SIGNAL_IMVISIBLE_MIXING.cmd --condition gt/raw pseudo/raw
+.\START_SIGNAL_IMVISIBLE_MIXING.cmd
+```
+
+引数なしは4教師条件すべて。個別に `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical` を指定できる。検証時点ではGT/rawとPseudo/rawの分離方式を再利用できるため、全条件で新規18試行となる。共有データと対照の準備は下記の信号v2の手順を参照。中断後は同じコマンドで再開する。結果は主リポジトリの `.local/signal_imvisible_mixing_v1/<条件>/` に保存する。
+
+## English
+
+### Objective
+
+Measure the effect of mixing ImVisible and in-house images into the same encoder batch. Evaluate per-class signal precision, recall, and F1 together with orientation and 2–5 m depth RMSE.
+
+### Method
+
+Use the original bbox-free, height-free, in-house-only `main-only` as the common reference. Compare the existing separate pass with frozen BatchNorm on external images against a single mixed pass whose BatchNorm statistics come from all 48 images. Both use the same 32 in-house images and the same 16 external images per update from epoch 6, sampled as four Red, four Green and eight No-Light. External images supply only signal cross-entropy with coefficient 0.5. Use the same final split, original sensor mask, model, seed, initialization, optimization schedule, validation selection rule, FP32 and 100 epochs per seed. Reuse compatible archived separate-pass runs or train the missing condition.
+
+### Results
+
+Full training and evaluation are pending. All four supervision conditions passed preflight. A real-image FP32 CUDA smoke check verified forward and backward passes with 32 in-house and 16 external images and checked the BatchNorm paths. The final 1,074-image and ImVisible 1,044-image test sets are reported separately.
+
+### Discussion
+
+Pending evaluation. This experiment measures joint forwarding and shared BatchNorm statistics as a single change. External sampling and class weights are held fixed across both external-image arms.
+
+### How to train
+
+Run `START_SIGNAL_IMVISIBLE_MIXING.cmd --condition gt/raw` for GT/raw or pass other conditions with `--condition`. With no arguments all four run. Add `--verify` to check inputs without training. Rerun the same command to resume. See the Signal V2 instructions below for shared data and control setup.
+
+---
+
 # 信号識別v2　ImVisibleの無点灯を追加 / Signal V2 with No-Light ImVisible images
 
 [日本語](#日本語の学習記録) | [English](#training-summary-in-english)
