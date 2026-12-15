@@ -1,4 +1,4 @@
-# ImVisibleの混ぜ方の比較 / ImVisible batch mixing
+# 信号識別v3　ImVisibleの混ぜ方の比較 / Signal V3 with ImVisible batch mixing
 
 [日本語](#日本語) | [English](#english)
 
@@ -9,6 +9,8 @@
 ImVisibleを信号学習に加える際、外部画像を自前画像と同じバッチでエンコーダーに通す変更の効果を測る。信号のクラス別適合率・再現率・F1に加え、角度と2～5 mの深度への影響を確認する。
 
 ### 方法
+
+[信号識別v2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2) の続きとして、同じ外部画像・抽出順・信号損失を使い、順伝播時の混ぜ方だけを比較する。
 
 共通の対照は [補助タスク比較の `main-only`](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1)（bbox・高さなし、ImVisibleなし）。混ぜ方の効果は、外部画像ありの次の2方式を同じ教師条件・seedで比較して測る。
 
@@ -32,13 +34,13 @@ ImVisibleを信号学習に加える際、外部画像を自前画像と同じ�
 ### 学習手順
 
 ```powershell
-.\START_SIGNAL_IMVISIBLE_MIXING.cmd --verify --condition all
-.\START_SIGNAL_IMVISIBLE_MIXING.cmd --condition gt/raw
-.\START_SIGNAL_IMVISIBLE_MIXING.cmd --condition gt/raw pseudo/raw
-.\START_SIGNAL_IMVISIBLE_MIXING.cmd
+.\START_SIGNAL_IMVISIBLE.cmd --verify --profile all --condition all
+.\START_SIGNAL_IMVISIBLE.cmd --profile all --condition gt/raw
+.\START_SIGNAL_IMVISIBLE.cmd --profile all --condition gt/raw pseudo/raw
+.\START_SIGNAL_IMVISIBLE.cmd
 ```
 
-引数なしは4教師条件すべて。個別に `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical` を指定できる。検証時点ではGT/rawとPseudo/rawの分離方式を再利用できるため、全条件で新規18試行となる。共有データと対照の準備は下記の信号v2の手順を参照。中断後は同じコマンドで再開する。結果は主リポジトリの `.local/signal_imvisible_mixing_v1/<条件>/` に保存する。
+前回と同じく --profile all または --profile imvisible-red-green-no-light を指定できる。どちらも同じ外部3クラスの構成で分離方式と混合方式を比較する。引数なしは4教師条件すべて。個別に `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical` を指定できる。検証時点ではGT/rawとPseudo/rawの分離方式を再利用できるため、全条件で新規18試行となる。共有データと対照の準備は下記の信号v2の手順を参照。中断後は同じコマンドで再開する。結果は主リポジトリの `.local/signal_imvisible_mixing_v1/<条件>/` に保存する。
 
 ## English
 
@@ -60,7 +62,7 @@ Pending evaluation. This experiment measures joint forwarding and shared BatchNo
 
 ### How to train
 
-Run `START_SIGNAL_IMVISIBLE_MIXING.cmd --condition gt/raw` for GT/raw or pass other conditions with `--condition`. With no arguments all four run. Add `--verify` to check inputs without training. Rerun the same command to resume. See the Signal V2 instructions below for shared data and control setup.
+Run `START_SIGNAL_IMVISIBLE.cmd --profile all --condition gt/raw` for GT/raw or pass other conditions with `--condition`. With no arguments all four run. Add `--verify` to check inputs without training. Rerun the same command to resume. See the Signal V2 instructions below for shared data and control setup.
 
 ---
 

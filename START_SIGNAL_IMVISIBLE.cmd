@@ -1,17 +1,24 @@
 @echo off
 setlocal
 cd /d "%~dp0" || exit /b 1
-set "legacy_root=%~dp0..\SparseCompletion_v1"
+set "workspace_git="
+for /f "delims=" %%G in ('git rev-parse --git-common-dir') do set "workspace_git=%%G"
+if not defined workspace_git (
+  echo Could not find the repository holding the matched main-only control.
+  exit /b 1
+)
+for %%G in ("%workspace_git%\..") do set "workspace=%%~fG"
+set "legacy_root=%workspace%\..\SparseCompletion_v1"
 if not defined SPARSECOMPLETION_PYTHON (
-  if exist "%~dp0.conda\teacher-training\python.exe" (
-    set "SPARSECOMPLETION_PYTHON=%~dp0.conda\teacher-training\python.exe"
+  if exist "%workspace%\.conda\teacher-training\python.exe" (
+    set "SPARSECOMPLETION_PYTHON=%workspace%\.conda\teacher-training\python.exe"
   ) else (
     set "SPARSECOMPLETION_PYTHON=%legacy_root%\.conda\teacher-training\python.exe"
   )
 )
 if not defined SPARSECOMPLETION_CACHE (
-  if exist "%~dp0.cache\huggingface\hub\NUL" (
-    set "SPARSECOMPLETION_CACHE=%~dp0.cache"
+  if exist "%workspace%\.cache\huggingface\hub\NUL" (
+    set "SPARSECOMPLETION_CACHE=%workspace%\.cache"
   ) else (
     set "SPARSECOMPLETION_CACHE=%legacy_root%\.cache"
   )
@@ -28,5 +35,5 @@ for %%I in ("%SPARSECOMPLETION_PYTHON%") do (
   set "PATH=%%~dpI;%%~dpILibrary\bin;%PATH%"
 )
 for %%I in ("%SPARSECOMPLETION_CACHE%") do set "SPARSECOMPLETION_CACHE=%%~fI"
-"%SPARSECOMPLETION_PYTHON%" -u signal_imvisible.py %*
+"%SPARSECOMPLETION_PYTHON%" -u signal_imvisible_mixing.py --workspace "%workspace%" %*
 exit /b %ERRORLEVEL%

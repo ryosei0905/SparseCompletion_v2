@@ -137,6 +137,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=baseline.ROOT, help=argparse.SUPPRESS)
     parser.add_argument("--data-root", type=Path)
+    parser.add_argument("--profile", choices=(signal.TREATMENT, "all"), default="all",
+                        help="Select the V2 three-class profile for the paired mixing comparison")
     parser.add_argument("--condition", nargs="+", action="extend", type=str.lower,
                         choices=(*baseline.CONDITIONS, "all"), help="Train selected conditions (default: all)")
     parser.add_argument("--verify", action="store_true", help="Validate shared inputs without training")
