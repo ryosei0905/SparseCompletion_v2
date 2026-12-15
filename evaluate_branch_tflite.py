@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 from statistics import mean
 import sys
+from time import perf_counter
 import traceback
 
 from export_branch_tflite import CONDITIONS, EXPERIMENTS, FORMATS, ROOT, digest, git, read_json
@@ -21,7 +22,8 @@ from export_branch_tflite import CONDITIONS, EXPERIMENTS, FORMATS, ROOT, digest,
 DATASET_KEYS = ("image", "depth", "depth_mask", "bbox", "obj_mask", "keypoints", "light", "height_cm")
 EXTERNAL_COUNTS = {"No-Light": 420, "Green": 380, "Red": 244}
 GEOMETRY_REF = "2026-12-07-angle-native-geometry-v1"
-FULL_EVALUATOR_RUNS = ("integrated_multitask_v3/", "integrated_search/")
+NAMED_ANGLE_RUNS = ("integrated_search/runs/", "integrated_search_depth_mask/runs/")
+FULL_EVALUATOR_RUNS = ("integrated_multitask_v3/", "integrated_search/", "integrated_search_depth_mask/")
 OUT_NAMES = {"keypoints": "keypoints_reg", "midpoints": "midpoints_reg"}
 SAMPLES = 1074
 _worker = {}
@@ -159,7 +161,7 @@ def stage_geometry_evaluator(cache):
     return directory
 
 
-def init_worker(cache, evaluator_directory, threads):
+def init_worker(cache, evaluator_directory, threads, benchmark):
     os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
     os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
     os.environ["OMP_NUM_THREADS"] = "1"
@@ -175,7 +177,7 @@ def init_worker(cache, evaluator_directory, threads):
     spec.loader.exec_module(evaluator)
     arrays = {path.stem: np.load(path, mmap_mode="r") for path in cache.glob("*.npy")}
     _worker.update(arrays=arrays, evaluate=evaluator.evaluate_model, evaluate_integrated=evaluate_integrated,
-                   interpreter=tf.lite.Interpreter, threads=threads)
+                   interpreter=tf.lite.Interpreter, threads=threads, benchmark=benchmark)
 
 
 class TFLiteModel:
@@ -195,6 +197,7 @@ class TFLiteModel:
         self.predict = self.interpreter.get_signature_runner("serving_default")
         self.outputs = set(outputs)
         self.position = 0
+        self.invoke_ms = []
         self.order = order
         self.entrance = EntranceDepthMetrics() if self.outputs & {"keypoints", "midpoints"} else None
 
@@ -206,7 +209,16 @@ class TFLiteModel:
         import torch
 
         inputs = images.permute(0, 2, 3, 1).contiguous().numpy().astype(np.float32) / 255
-        outputs = [self.predict(image=image[None]) for image in inputs]
+        outputs = []
+        for image in inputs:
+            image = image[None]
+            if _worker["benchmark"]:
+                start = perf_counter()
+                output = self.predict(image=image)
+                self.invoke_ms.append((perf_counter() - start) * 1000)
+            else:
+                output = self.predict(image=image)
+            outputs.append(output)
         merged = {OUT_NAMES.get(name, name): torch.from_numpy(np.concatenate([out[name] for out in outputs]))
                   for name in self.outputs}
         if merged["depth"].shape[-1] == 1:
@@ -320,7 +332,7 @@ def run_job(job):
         if job.run.startswith(FULL_EVALUATOR_RUNS):
             result = _worker["evaluate_integrated"](model, data, device="cpu", batch_size=4, num_workers=0,
                                                     final_breakdown=True, angle_length_breakdown=True,
-                                                    named_angle=job.run.startswith("integrated_search/runs/"))
+                                                    named_angle=job.run.startswith(NAMED_ANGLE_RUNS))
         else:
             result = _worker["evaluate"](model, data, device="cpu", batch_size=4, num_workers=0,
                                          final_breakdown=True, geometry_breakdown=True)
@@ -330,6 +342,13 @@ def run_job(job):
             result = {k: v for k, v in result.items() if not k.startswith("kpt_")}
         if model.entrance:
             result.update(model.entrance.summary())
+        result["tflite_bytes"] = job.model.stat().st_size
+        if _worker["benchmark"]:
+            import numpy as np
+
+            measured = model.invoke_ms[10:]
+            result.update(pc_threads=_worker["threads"], pc_invoke_median_ms=float(np.median(measured)),
+                          pc_invoke_p90_ms=float(np.percentile(measured, 90)))
         result = {k: None if isinstance(v, float) and not math.isfinite(v) else v for k, v in result.items()}
         outside = model.evaluate_external() if has_external_test(job.run) else None
         job.destination.parent.mkdir(parents=True, exist_ok=True)
@@ -406,12 +425,15 @@ def main():
     parser.add_argument("--seed", type=int, choices=(42, 43, 44), nargs="+", default=[42, 43, 44])
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--threads", type=int, default=1)
+    parser.add_argument("--benchmark", action="store_true", help="Measure per-image CPU invoke time after warmup")
     parser.add_argument("--data-root", type=Path, default=ROOT.parent / "SparseCompletion_data")
     parser.add_argument("--local", type=Path, default=ROOT / ".local")
     parser.add_argument("--exports", type=Path, help="Directory containing the conversion summary.csv")
     parser.add_argument("--output", type=Path, help="Directory for the full-test reports")
     parser.add_argument("--cache", type=Path, help="Shared, fingerprinted test input cache")
     args = parser.parse_args()
+    if args.benchmark and args.workers != 1:
+        parser.error("--benchmark requires --workers 1 to avoid competing model invocations")
     local = args.local.resolve()
     output = args.output or local / "tflite_test"
     cache = args.cache or output / ".test_cache"
@@ -425,6 +447,7 @@ def main():
            for row in read_rows(source / "summary.csv")):
         identity["integrated_evaluator_sha256"] = digest(ROOT / "evaluate_v3.py")
     identity["evaluation_source_sha256"] = digest(Path(__file__).resolve())
+    identity["benchmark"] = {"threads": args.threads, "warmup_images": 10} if args.benchmark else None
     jobs = jobs_for(args, identity, source, output)
     if not jobs:
         parser.error("No exported models match the requested filters")
@@ -437,7 +460,7 @@ def main():
     print(f"{len(jobs)} models, {len(done)} reused, {len(pending)} pending", flush=True)
     failures = []
     if pending:
-        pool_args = (cache, evaluator_directory, args.threads)
+        pool_args = (cache, evaluator_directory, args.threads, args.benchmark)
         with multiprocessing.get_context("spawn").Pool(args.workers, initializer=init_worker,
                                                        initargs=pool_args) as pool:
             for job, error in pool.imap_unordered(run_job, pending):

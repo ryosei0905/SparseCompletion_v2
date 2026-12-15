@@ -1,90 +1,74 @@
-# 深度欠損マスク修正版の統合モデル V3 / Integrated model V3 with corrected depth masking
+# 統合モデルのエンコーダー・デコーダー比較 / Integrated mobile model comparison
 
-## 日本語 / Japanese
+## 目的
 
-### 目的
+統合V3/V4の共通1位を出発点に、共有エンコーダーと深度デコーダーの軽量化が3タスクの精度と推論負荷に与える影響を調べる。個別の比較で得た知見を、共通1位の学習条件で検証する。
 
-欠損マスクを修正した条件で総合順位の候補を評価する。
+## 方法
 
-### 方法
+| `--profile` | エンコーダー | 深度デコーダー | 推論時パラメータ数 |
+| --- | --- | --- | ---: |
+| `baseline` | EfficientNet-B0 | 従来型 | 5,710,396 |
+| `encoder` | MobileOne-S0 | 従来型 | 3,985,152 |
+| `decoder` | EfficientNet-B0 | 軽量型 | 3,947,836 |
+| `encoder-decoder` | MobileOne-S0 | 軽量型 | 1,817,088 |
 
-固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。比較表では新規候補と、既存学習を再利用した構成を区別する。 起動ファイルは START_INTEGRATED.cmd。
+[既存のエンコーダー比較](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1)では、GT/rawのB0以外の候補のうち、MobileOne-S0が2点角度MAEと信号macro F1で最良。近距離RMSEではMobileNetV2が最良だった。今回は3タスクをまとめて評価するため、代替エンコーダーをMobileOne-S0に絞った。[軽量デコーダー比較](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1)の軽量型は、スキップ特徴の連結を加算に置き換え、通常の畳み込みを深さ方向とチャネル方向に分ける。TFLite変換時にはMobileOneの学習用分岐を融合する。
 
-### 結果
+4構成すべてで共通1位の学習条件を使う。bbox補助あり、カメラ高さと画像拡張なし、ImVisible v2は信号損失のみに使用、4点座標と直接角度を学習、修正済みの深度欠損マスク、2〜5 mの深度損失を2倍、同時学習。finalの固定分割、自前画像32枚／更新、100エポック、seed 42・43・44、FP32（TF32無効）。移入元GT/rawのepoch 100を基準とする検証スコアで各seedの重みを選ぶ。旧 `main-only` は研究全体の参照として位置付け、この2×2では同じ統合設定にそろえた `baseline` を対照とする。
 
-自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw。「—」は当該出力の値がない構成。
+## 結果
 
-| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| gt/raw | main-only-control | 対照 / Control | 10.081 | — | 0.7398 | 0.9389 | 1.7253 |
-| gt/raw | 225dc4fbfc54de6f1c47 (imvisible-v2 / four-point-direct / near-2x) | 探索候補 / Search candidate | 8.110 | 6.473 | 0.7331 | 0.9352 | 1.7205 |
+GT/rawの `baseline` は共通1位の既存学習（構成ID `225dc4fbfc54de6f1c47`）。自前テストは1,074枚、ImVisibleテストは1,044枚。表は3 seed平均のTFLite評価で、新しい3構成の本学習とテストは開始待ち。
 
-### 考察
-
-修正済みmain-onlyを基準に、角度と近距離深度は改善し、信号macro F1は0.9389から0.9352へ変化した。
-
-## English
-
-### Objective
-
-Test the overall-ranked integrated candidate with corrected depth masking.
-
-### Method
-
-Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. The table labels controls and reused runs. Launcher START_INTEGRATED.cmd.
-
-### Results
-
-The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw.
-
-### Discussion
-
-The integrated candidate improved angle and near-depth against the corrected-mask main-only control. Signal macro F1 changed from 0.9389 to 0.9352.
-
-## 保存済みTFLite評価 / Saved TFLite evaluation
-
-FP16のGT/raw、3 seed平均。元テスト1,074枚とImVisible 1,044枚で評価した。共通順位1はv3とv4で同じ重みを使う。
-
-| 構成 / Profile | FP16容量 (MiB) | 2点角度MAE (°) | 直接角度MAE (°) | 2–5 m RMSE (m) | 自前macro F1 | ImVisible macro F1 |
+| 形式 | 容量 | 2点角度MAE | 直接角度MAE | 2〜5 m RMSE | 自前信号macro F1 | ImVisible macro F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 共通順位1 / Shared rank 1 | 10.96 | 8.108 | 6.473 | 0.7334 | 0.9352 | 0.9244 |
+| FP32 | 21.79 MiB | 8.110° | 6.473° | 0.7331 m | 0.9352 | 0.9247 |
+| FP16 | 10.96 MiB | 8.108° | 6.473° | 0.7334 m | 0.9352 | 0.9244 |
 
-共通順位1のFP32は21.79 MiB、2点角度MAE 8.110°、2–5 m RMSE 0.7331 m、自前macro F1 0.9352。FP16では全体指標の差は小さい。変換確認画像でPyTorchとの局所的な深度差が最大1.58 m出ている。スマートフォン実測は評価記録に含まれていない。
+[保存済みのTFLite評価一覧](https://github.com/ryosei0905/SparseCompletion_v2/blob/main/TFLITE_RESULTS.md)
 
-The table reports three-seed FP16 GT/raw means. Rank one is shared between V3 and V4. Its FP32 file is 21.79 MiB, with 8.110° point-angle MAE, 0.7331 m near-depth RMSE, and 0.9352 in-house signal macro F1. The largest local depth deviation in the FP16 conversion checks was 1.58 m against PyTorch.
+初期化した `encoder-decoder` は6出力を保ったままFP32 6.92 MiB・FP16 3.48 MiBに変換できた。FP16の容量は上表の共通1位より約68%小さい。学習後の精度と処理時間は今後計測する。
 
-[全ブランチのTFLite評価 / All saved TFLite evaluations](https://github.com/ryosei0905/SparseCompletion_v2/blob/main/TFLITE_RESULTS.md)
+## 考察と採用判断
 
-## 学習手順と参照記録 / Training instructions and reference experiments
+従来のエンコーダー・デコーダー単独比較と共通1位では学習条件が異なる。今回の2×2ではエンコーダーだけ、デコーダーだけ、両方を変更した結果を同じ対照に照合し、組み合わせで精度が落ちるかも確認する。
 
-**基準①で候補を選ぶ。全項目を3タスクの総合スコアで順位付けした統合V1の候補を使用する。**
+容量に加え、TFLiteでクラス別precision・recall・F1、2点角度と直接角度のMAE、2〜5 m深度RMSEを確認する。主指標が対照と同等以上で小さい構成を優先し、指標間にトレードオフがあればseedごとの差も併記する。PCのCPU時間は同一設定の中央値・P90を比較する。スマートフォンの速度は対象端末で計測する。
 
-## 実験設計
+## 実行方法 / Usage
 
-深度欠損マスクを修正したとき、旧統合モデルの性能がどう変わるかを比較する。センサ値の有限性と有効範囲をクリップの前に判定し、値0の欠損画素を深度損失から除外する。候補の順位は以前の個別実験で決めた順序のまま使う。
+このブランチのチェックアウトで実行する。引数なしはGT/rawの4構成。保存済みの共通1位を照合して再利用するため、新規の上限は3構成×3 seed×100エポック。選択した条件で中断後に同じコマンドを実行すると続きから再開する。
 
-順位指定では、補助タスクはbboxあり・高さなし、画像拡張なし、EfficientNet-B0、標準深度デコーダー、自前画像の全タスクを初回から学習に固定する。
-
-| 順位 | 信号 | 角度（V3・基準①） | 角度（V4・基準②） | 深度 |
-|---|---|---|---|---|
-| 1 | ImVisibleのRed 4・Green 4・No-Light 8 | 4点＋直接角度 | 4点＋直接角度 | 2～5 mの重み2倍 |
-| 2 | 自前のみ | 2中点＋直接角度 | 格子4点＋直接角度 | 入口損失 |
-| 3 | ImVisibleのRed 8・Green 8 | 格子4点＋直接角度 | 2中点＋直接角度 | 等重み |
-
-データは同じfinal分割。種は42・43・44、各100エポック、FP32、TF32無効、自前バッチ32。採用重みは従来と同じ検証総合スコアで選ぶ。GT/rawの比較表には、マスク修正済みのbbox・高さなしmain-onlyの保存済み結果を対照として掲載する。対照の2点角度MAEは10.081°、2～5 m RMSEは0.740 m、信号macro F1は0.939（3 seed平均）。
-
-## 実行手順 / Run
+Run from this checkout. With no arguments the launcher compares all four profiles on GT/raw, reusing the verified shared winner (at most 900 new epochs). Pass multiple conditions or profiles to select them in one command. Repeat the same command to resume.
 
 ```powershell
 .\START_INTEGRATED.cmd --verify
 .\START_INTEGRATED.cmd
-.\START_INTEGRATED.cmd --rank 2 3 --condition gt/raw
+.\START_INTEGRATED.cmd --condition gt/raw pseudo/raw --profile baseline decoder
+.\START_INTEGRATED.cmd --verify --condition all
+.\START_INTEGRATED.cmd --tflite --condition gt/raw
 ```
 
-引数なしは共通1位のGT/rawだけを実行する。--rank 1 2 3で3構成を指定できる。--rankは以前の--task-rankでも指定できる。--top 2／--top 3で全組み合わせ、--planで学習せず候補と構成IDをCSVに出力、--configでIDから選択できる。ほかの教師条件は--conditionで選択できる。main-onlyの修正済み対照はGT/rawのみ。
+`--plan` は候補IDを書き出し、`--verify` は学習せず照合する。`--tflite` は学習後、FP32・FP16に変換して自前・ImVisibleテストとPC CPU計測を行う。`--export-only` を併用すると変換まで。PC計測は並列評価を避け、4スレッド・1画像ずつ入力し、最初の10画像を除いたTFLite呼び出し時間を集計する。
 
-同じ構成は主リポジトリの `.local/integrated_search_depth_mask/runs/<条件>/<構成ID>/` に保存し、V3とV4から共有する。中断後は同じコマンドで続行する。比較表は `.local/integrated_search_depth_mask/<total または task>/<ranks_1 など>/<条件>/comparison.csv` に更新される。マスク修正前の重みは旧結果として `.local/integrated_search/` にある。
+Use `--plan` for configuration IDs or `--verify` for a dry run. After training, `--tflite` exports FP32 and FP16 and evaluates both test sets. Use `--export-only` to stop after conversion. The PC CPU benchmark uses one evaluator, four TFLite threads, single-image inference, and ten warmup images.
 
-## Protocol in English
+- 比較表 / Comparison — `.local/integrated_search_depth_mask/mobile/encoder_decoder/<condition>/comparison.csv`
+- TFLite評価 / TFLite evaluation — `tflite_test/test_mean_by_condition.csv` in the same condition directory.
 
-V3 uses ranking policy 1, the aggregate three-task score for every factor. V4 uses policy 2, with signal macro F1, midpoint-derived angle MAE, and 2–5 m depth RMSE for the three task rankings, and the aggregate score for the other five factors. Both reuse the same corrected-mask run when their configurations match. The default launch runs only rank one under GT/raw. The completed corrected-mask main-only run is included as a GT/raw control. Checkpoint selection, data splits, and training settings stay matched to the earlier integration experiments.
+## Purpose
+
+Start from the shared winner of Integrated V3/V4 and measure the effects of changing the encoder, the depth decoder or both on the three tasks and deployment cost.
+
+## Method
+
+Train the four architectures in the table above with the shared winner’s protocol: bbox supervision, no height or augmentation, signal-only ImVisible v2 mixing, four points and a direct angle head, corrected missing-depth mask, twice the loss weight for 2–5 m depth, and joint training. Use the fixed final split, batch size 32, 100 epochs, FP32 with TF32 disabled, seeds 42/43/44 and the same validation selection. The original main-only experiment remains a project-wide reference. The shared winner provides the matched architecture control for this comparison.
+
+## Results
+
+The first table of results records the known FP32 and FP16 baselines for GT/raw from the shared winner. An initialized model with both replacements exported successfully with all six outputs (6.92 MiB FP32 and 3.48 MiB FP16). Accuracy and latency of the modified architectures still require training and evaluation.
+
+## Interpretation
+
+The previous isolated branch results motivate the choice of components. The matched factorial comparison measures their effects on the same integrated training protocol, including whether the changes interact. Compare file size, TFLite latency, class-level signal results, angle MAE and 2–5 m depth RMSE. Prefer a smaller model that matches or improves the primary metrics and report seed-level differences and trade-offs. Measure deployment speed on the target phone.

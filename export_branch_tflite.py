@@ -38,6 +38,7 @@ EXPERIMENTS = {
     "2026-12-11-integrated-multitask-v1": ("integrated_multitask_v1", "integrated_search/runs"),
     "2026-12-12-integrated-multitask-v2": ("integrated_multitask_v2", "integrated_search/runs"),
     "2026-12-13-integrated-multitask-v3": ("integrated_search/archives/integrated_multitask_v3",),
+    "2026-12-15-integrated-mobile-comparison-v1": ("integrated_search_depth_mask/runs",),
 }
 ARCHIVED_REFS = {"2026-12-13-integrated-multitask-v3": "refs/tags/archive/integrated-multitask-v3"}
 OUTPUT_KEYS = {
@@ -98,6 +99,7 @@ class Job:
 
 
 def collect_jobs(branches, local, output, conditions, seeds, profile, samples):
+    profiles = {profile} if isinstance(profile, str) else set(profile or ())
     model_cache = output / ".model_sources"
     model_cache.mkdir(parents=True, exist_ok=True)
     converter_hash = ":".join(digest(ROOT / name) for name in ("export_branch_tflite.py", "tflite_conversion.py"))
@@ -119,7 +121,7 @@ def collect_jobs(branches, local, output, conditions, seeds, profile, samples):
                 folder = lock_path.parent
                 run = folder.relative_to(local)
                 condition = next((CONDITIONS[p] for p in run.parts if p in CONDITIONS), "gt/raw")
-                if condition not in conditions or (profile and profile not in run.parts):
+                if condition not in conditions or (profiles and profiles.isdisjoint(run.parts)):
                     continue
                 if experiment == "integrated_search/runs" and not (folder / "external_test_results.csv").is_file():
                     continue
@@ -384,7 +386,7 @@ def main():
     parser.add_argument("--condition", choices=sorted(CONDITIONS.values()), nargs="+",
                         default=list(CONDITIONS.values()))
     parser.add_argument("--seed", type=int, choices=(42, 43, 44), nargs="+", default=[42, 43, 44])
-    parser.add_argument("--profile", help="Exact saved profile directory name, e.g. midpoint-angle")
+    parser.add_argument("--profile", nargs="+", help="Exact saved profile directory names, e.g. midpoint-angle")
     parser.add_argument("--local", type=Path, default=ROOT / ".local")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--manifest", type=Path)
