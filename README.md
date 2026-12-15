@@ -1,5 +1,52 @@
 # 2中点・直接角度の比較 / Native midpoint and direct-angle comparison
 
+## 日本語 / Japanese
+
+### 目的
+
+角度教師を2中点、直接角度、両方に分けて評価する。
+
+### 方法
+
+固定したfinal分割を使い、検証スコアでseedごとの重みを選んだ。対照との違いと起動オプションは下記の実験手順を参照。 起動ファイルは START_ANGLE_NATIVE.cmd。
+
+### 結果
+
+自前finalテスト1,074枚・seed 42/43/44の平均。保存済み条件は gt/raw, pseudo/raw。「—」は当該出力の値がない構成。
+
+| 条件 / Condition | 構成 / Profile | 対照・学習 / Run origin | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 | 全体 RMSE (m) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| gt/raw | angle | 本学習 / Trained | — | 14.307 | 0.7293 | 0.9041 | 2.7846 |
+| gt/raw | midpoint | 本学習 / Trained | 18.038 | — | 0.7213 | 0.8959 | 2.7856 |
+| gt/raw | midpoint-angle | 本学習 / Trained | 17.005 | 13.185 | 0.7321 | 0.8815 | 2.7387 |
+| pseudo/raw | angle | 本学習 / Trained | — | 9.745 | 1.3985 | 0.9358 | 2.2625 |
+| pseudo/raw | midpoint | 本学習 / Trained | 13.073 | — | 1.4148 | 0.9296 | 2.2648 |
+| pseudo/raw | midpoint-angle | 本学習 / Trained | 11.715 | 8.903 | 1.4141 | 0.9378 | 2.2682 |
+
+### 考察
+
+中点と直接角度の併用では、GT/rawの中点由来は17.005°、直接角度は13.185°。予測の経路を分けて比較する。
+
+## English
+
+### Objective
+
+Compare midpoint-only, direct-angle-only, and combined supervision.
+
+### Method
+
+Use the fixed final split and validation-score checkpoint selection by seed. The original protocol below documents the controlled changes and launch options. Launcher START_ANGLE_NATIVE.cmd.
+
+### Results
+
+The table above lists the verified three-seed means on the 1,074-image final test set for gt/raw, pseudo/raw.
+
+### Discussion
+
+The combined GT/raw model had a 17.005° point-derived MAE and a 13.185° direct MAE. These are distinct outputs.
+
+## 学習手順と参照記録 / Training instructions and reference experiments
+
 [日本語](#日本語) | [English](#english)
 
 ## 学習手順 / How to train
@@ -80,7 +127,7 @@ Compare angle supervision and outputs on the [main-only control](https://github.
 
 ### Results
 
-Results under the unified setup are pending. Comparisons and selected weights will be written to `.local/angle_native_geometry_main_only_v1/`. The results with bbox and camera height are available in [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height).
+GT/raw and Pseudo/raw were evaluated. Comparisons and selected weights are stored in `.local/angle_native_geometry_main_only_v1/`. The results with bbox and camera height are available in [旧実験 / Historical results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height).
 
 ### Interpretation
 
