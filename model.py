@@ -113,7 +113,7 @@ class MultiTaskNet(nn.Module):
                     depth_decoder="standard", direct_angle=False, midpoint_output=False, keypoint_grid=False,
                     ):
         super().__init__()
-        if depth_decoder not in ("standard", "lightweight"):
+        if depth_decoder not in ("standard", "lightweight", "lightweight-three-stage"):
             raise ValueError(f"Unknown depth decoder: {depth_decoder}")
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
         self.enc_chs = enc_chs
@@ -146,11 +146,15 @@ class MultiTaskNet(nn.Module):
             del self.height_head
         if not predict_bbox:
             del self.bbox_head
-        if depth_decoder == "lightweight":
+        if depth_decoder in ("lightweight", "lightweight-three-stage"):
             # Draw the common initial weights exactly as in the archived control.
             with torch.random.fork_rng(devices=[]):
-                for stage, channels in enumerate(stages, start=1):
+                active_stages = stages[:3] if depth_decoder == "lightweight-three-stage" else stages
+                for stage, channels in enumerate(active_stages, start=1):
                     setattr(self, f"up{stage}", LightweightUpBlock(*channels))
+                if len(active_stages) == 3:
+                    del self.up4
+                    self.depth_head = nn.Conv2d(d3, 1, 1)
         if midpoint_output:
             if keypoint_grid:
                 raise ValueError("The spatial correction requires a four-point output")
@@ -187,7 +191,8 @@ class MultiTaskNet(nn.Module):
         d = self.up1(f5, f4)
         d = self.up2(d, f3)
         d = self.up3(d, f2)
-        d = self.up4(d, f1)
+        if hasattr(self, "up4"):
+            d = self.up4(d, f1)
         depth = self.depth_head(d)
         depth = F.interpolate(depth, size=(H, W), mode="bilinear", align_corners=False)
         depth = F.softplus(depth)              # depth > 0 (meter)

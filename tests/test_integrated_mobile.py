@@ -2,12 +2,34 @@ import unittest
 
 import torch
 
-from integrated_mobile import PROFILES
+from integrated_mobile import PROFILES, STAGE_PROFILES
 from integration_grid import rank_configurations
 from model import MultiTaskNet
 
 
 class IntegratedMobileTest(unittest.TestCase):
+    def test_three_stage_keeps_matched_configuration_and_output_shapes(self):
+        previous_threads = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous_threads)
+        dense, reduced = STAGE_PROFILES.values()
+        self.assertEqual(reduced.record(), {**dense.record(), "decoder": "lightweight-three-stage"})
+        models = []
+        for config in (dense, reduced):
+            torch.manual_seed(43)
+            models.append(MultiTaskNet(pretrained=False, **config.settings()["model_options"]).eval())
+        original, smaller = models
+        self.assertFalse(hasattr(smaller, "up4"))
+        for key, tensor in smaller.state_dict().items():
+            if not key.startswith("depth_head."):
+                torch.testing.assert_close(tensor, original.state_dict()[key], rtol=0, atol=0)
+        image = torch.zeros(1, 3, 512, 256)
+        with torch.inference_mode():
+            before, after = original(image), smaller(image)
+        self.assertEqual({k: v.shape for k, v in before.items()}, {k: v.shape for k, v in after.items()})
+        self.assertEqual(after["depth"].shape, (1, 1, 512, 256))
+        self.assertLess(sum(p.numel() for p in smaller.parameters()), sum(p.numel() for p in original.parameters()))
+
     def test_factorial_changes_are_limited_to_architecture(self):
         control = rank_configurations("task", (1,))[0]
         self.assertEqual(PROFILES["baseline"], control)

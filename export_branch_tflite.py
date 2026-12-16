@@ -39,6 +39,7 @@ EXPERIMENTS = {
     "2026-12-12-integrated-multitask-v2": ("integrated_multitask_v2", "integrated_search/runs"),
     "2026-12-13-integrated-multitask-v3": ("integrated_search/archives/integrated_multitask_v3",),
     "2026-12-15-integrated-mobile-comparison-v1": ("integrated_search_depth_mask/runs",),
+    "2026-12-17-depth-decoder-three-stage-v1": ("integrated_search_depth_mask/runs",),
 }
 ARCHIVED_REFS = {"2026-12-13-integrated-multitask-v3": "refs/tags/archive/integrated-multitask-v3"}
 OUTPUT_KEYS = {

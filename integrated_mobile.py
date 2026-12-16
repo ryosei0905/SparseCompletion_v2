@@ -25,9 +25,12 @@ PROFILES = {
     "decoder": replace(CONTROL, decoder="lightweight"),
     "encoder-decoder": replace(CONTROL, encoder="mobileone_s0", decoder="lightweight"),
 }
+STAGE_PROFILES = {"decoder": PROFILES["decoder"], "decoder-three-stage": replace(CONTROL, decoder="lightweight-three-stage")}
+STAGE_STUDY = "decoder_stages"
+STAGE_BRANCH = "2026-12-17-depth-decoder-three-stage-v1"
 
 
-def evaluate_exports(local, data, condition, candidates, export_only):
+def evaluate_exports(local, data, condition, candidates, export_only, *, study=STUDY, branch=BRANCH):
     """Keep the TFLite CPU runtime separate from the training environment."""
     python = Path(os.environ.get("SPARSECOMPLETION_CONVERTER", Path.home() /
                   "anaconda3/envs/sparsecompletion-v5-convert/python.exe")).resolve()
@@ -39,14 +42,14 @@ def evaluate_exports(local, data, condition, candidates, export_only):
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONUTF8"] = "1"
     slug = condition.replace("/", "_")
-    catalogue = local / grid.EXPERIMENT / "mobile" / STUDY / slug
+    catalogue = local / grid.EXPERIMENT / "mobile" / study / slug
     output = catalogue / "tflite"
     output.mkdir(parents=True, exist_ok=True)
     manifest = local / grid.EXPERIMENT / "runs" / slug / candidates[0] / "final_dataset.csv"
     with FileLock(str(catalogue.parent.parent / "tflite.lock"), timeout=0):
         subprocess.run([
             str(python), "-u", str(baseline.ROOT / "export_branch_tflite.py"),
-            "--local", str(local), "--output", str(output), "--branch", BRANCH,
+            "--local", str(local), "--output", str(output), "--branch", branch,
             "--condition", condition, "--profile", *candidates, "--manifest", str(manifest),
         ], cwd=baseline.ROOT, env=env, check=True)
         if not export_only:
@@ -65,8 +68,9 @@ def main():
     parser.add_argument("--data-root", type=Path, help="Shared final data directory")
     parser.add_argument("--condition", nargs="+", action="extend", type=str.lower,
                         choices=(*baseline.CONDITIONS, "all"), help="Default: gt/raw")
-    parser.add_argument("--profile", nargs="+", action="extend", choices=(*PROFILES, "all"),
-                        help="Architectures to run (default: all four)")
+    parser.add_argument("--profile", nargs="+", action="extend", choices=(*PROFILES, "decoder-three-stage", "all"),
+                        help="Architectures to run (default: all profiles in the study)")
+    parser.add_argument("--compare-decoder-stages", action="store_true", help=argparse.SUPPRESS)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--verify", action="store_true", help="Verify the inputs and count available runs")
     modes.add_argument("--plan", action="store_true", help="Write the selected configurations without training")
@@ -78,7 +82,10 @@ def main():
     if args.profile and "all" in args.profile and args.profile != ["all"]:
         parser.error("Use --profile all on its own or list individual profiles")
     conditions = choose_conditions(parser, args.condition or ["gt/raw"])
-    selected = dict.fromkeys(args.profile) if args.profile and args.profile != ["all"] else PROFILES
+    profiles = STAGE_PROFILES if args.compare_decoder_stages else PROFILES
+    selected = dict.fromkeys(args.profile) if args.profile and args.profile != ["all"] else profiles
+    if any(name not in profiles for name in selected):
+        parser.error("The selected profile is unavailable in this study")
     if not (args.verify or args.plan or args.tflite) and not torch.cuda.is_available():
         parser.error("CUDA is required for training")
     torch.set_float32_matmul_precision("highest")
@@ -90,14 +97,14 @@ def main():
     external = external_inputs(data, rows)
     pseudodata = teacher_manifest(rows, grid=local / baseline.GRID.name) if any(
         c.startswith("pseudo/") for c in conditions) else None
-    args.strategy, args.study, args.config = "mobile", STUDY, None
+    args.strategy, args.study, args.config = "mobile", STAGE_STUDY if args.compare_decoder_stages else STUDY, None
     for condition in conditions:
         run_rows, teacher_hash = pseudodata if condition.startswith("pseudo/") else (rows, None)
         manifest_hash = sha256(baseline.csv_data(run_rows)).hexdigest()
         slug = condition.replace("/", "_")
         candidates = {}
         for name in selected:
-            identity = grid.training_identity(PROFILES[name], condition, dataset, reference_hash,
+            identity = grid.training_identity(profiles[name], condition, dataset, reference_hash,
                                               teacher_hash, external[2], manifest_hash)
             identifier = grid.config_id(identity)
             folder = local / grid.EXPERIMENT / "runs" / slug / identifier
@@ -107,9 +114,11 @@ def main():
             if args.tflite and not saved:
                 raise SystemExit(f"Train {condition} {name} before export: {folder}")
         if args.tflite:
-            evaluate_exports(local, data, condition, tuple(candidates), args.export_only)
+            export_branch = STAGE_BRANCH if args.compare_decoder_stages else BRANCH
+            evaluate_exports(local, data, condition, tuple(candidates), args.export_only,
+                             study=args.study, branch=export_branch)
         else:
-            grid.run_grid(args, [PROFILES[name] for name in selected], condition, run_rows, coco, dataset,
+            grid.run_grid(args, [profiles[name] for name in selected], condition, run_rows, coco, dataset,
                           reference, reference_hash, teacher_hash, external, local)
 
 

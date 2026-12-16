@@ -157,6 +157,7 @@ def train_configuration(folder, config, identity, rows, coco, reference, externa
 def result_row(identifier, config, archive, reference, *, reused):
     metrics = (*baseline.METRICS, "direct_angle_mae_deg", "point_angle_nonshort_mae_deg", "RMSE", "mean_iou",
                "entrance_2-5m_predicted_position_mae_m",
+               "entrance_2-5m_predicted_position_p90_m",
                *(f"light_{label}_{name}" for label in LABELS for name in ("precision", "recall", "f1")))
     rows = archive.results
     test_mean = {key: mean(float(r[key]) for r in rows) for key in metrics if all(r.get(key) not in ("", None) for r in rows)}
