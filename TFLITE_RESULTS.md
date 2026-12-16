@@ -4,18 +4,43 @@
 
 Audit of the 25 current v2 experiment branches. Nineteen have conversion records, including 17 with full test results. Historical Integrated V3 is listed separately.
 
-統合実験の[変換済みモデル66本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各33本です。
+統合実験の[変換済みモデル72本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各36本です。
 
-Download the [66 integrated TFLite models](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models) (33 FP32 and 33 FP16 exports).
+Download the [72 integrated TFLite models](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models) (36 FP32 and 36 FP16 exports).
+
+## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
+
+GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
+
+The shared Integrated V3/V4 winner and EfficientNet-B0 with the lightweight decoder were compared using the GT/raw checkpoints selected on validation for seeds 42, 43 and 44. Both TFLite formats were tested on 1,074 in-house images and 1,044 ImVisible images. F1 is macro-averaged.
+
+| 構成 / Configuration | 形式 / Format | 容量 (MiB) | CPU中央値 / Median (ms) | CPU P90 (ms) | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 自前 F1 | ImVisible F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B0＋従来デコーダー | FP32 | 21.79 | 25.92 | 26.47 | 8.110 | 6.473 | 0.7331 | 0.9352 | 0.9247 |
+| B0＋従来デコーダー | FP16 | 10.96 | 25.91 | 26.47 | 8.108 | 6.473 | 0.7334 | 0.9352 | 0.9244 |
+| B0＋軽量デコーダー | FP32 | 15.05 | 9.15 | 9.57 | 8.295 | 6.334 | 0.6900 | 0.9342 | 0.9200 |
+| B0＋軽量デコーダー | FP16 | 7.58 | 9.13 | 9.57 | 8.304 | 6.331 | 0.6901 | 0.9342 | 0.9200 |
+
+CPUはWindowsのAMD Ryzen 7 9700X、TFLite XNNPACK・4スレッド。横256×縦512の画像を1枚ずつ入力し、各ファイルの自前テストの先頭10枚を除いたTFLite呼び出し時間を計測した。表の中央値とP90は各seedの値を平均した。FP16は重みを半精度で格納し、入力と出力はFP32。
+
+CPU inference was measured on Windows with an AMD Ryzen 7 9700X and TFLite XNNPACK using four threads. One 256 × 512 image was passed per call. The first 10 in-house images per model were excluded. The reported median and P90 are means of the seed-level statistics. FP16 stores weights in half precision and keeps FP32 input and output.
+
+FP16同士では、軽量型で容量が30.9%、CPU推論中央値が64.8%減り、2〜5 m RMSEが4.33 cm改善した。2点角度MAEは0.196°増え、直接角度MAEは0.142°減った。近距離深度は3 seedすべてで改善した。2点角度はseed 42・44で改善し、43で大きく悪化した。入口の推定位置で読んだ深度MAEは0.9265 mから0.9332 mに増えた。自前GreenのF1は89.26%から90.53%に改善し、RedのF1は92.24%から90.70%に低下した。
+
+Between the FP16 models, the lightweight decoder reduced file size by 30.9%, median CPU time by 64.8% and 2–5 m RMSE by 4.33 cm. Two-point angle MAE increased by 0.196°, while direct angle MAE decreased by 0.142°. Near-depth RMSE improved for every seed. The two-point angle improved for seeds 42 and 44 and worsened substantially for seed 43. Depth MAE sampled at the predicted entrance went from 0.9265 m to 0.9332 m. In-house Green F1 rose from 89.26% to 90.53%, while Red F1 fell from 92.24% to 90.70%.
+
+[seed別・クラス別の結果 / Per-seed and per-class results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#学習済みモデルのtflite評価--trained-tflite-evaluation) · [学習済み軽量モデル / Trained lightweight exports](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/2026-12-15-integrated-mobile-comparison-v1)
 
 ## 最終候補 / Deployment candidates
+
+2026-12-15時点で評価済みの候補。 / Candidates evaluated as of 2026-12-15.
 
 | GT/raw構成 | TFLite形式 | 容量 (MiB) | 2点角度MAE (°) ↓ | 直接角度MAE (°) ↓ | 2–5 m RMSE (m) ↓ | 自前 macro F1 ↑ | ImVisible macro F1 ↑ |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 統合V3/V4 共通1位（修正マスク） | FP32 | 21.79 | 8.110 | 6.473 | 0.7331 | 0.9352 | 0.9247 |
 | 統合V3/V4 共通1位（修正マスク） | FP16 | 10.96 | 8.108 | 6.473 | 0.7334 | 0.9352 | 0.9244 |
-| 軽量デコーダー | FP32 | 15.02 | 13.981 | — | 0.7404 | 0.8911 | — |
-| 軽量デコーダー | FP16 | 7.56 | 13.978 | — | 0.7403 | 0.8928 | — |
+| 単独軽量化実験（2026-12-09） | FP32 | 15.02 | 13.981 | — | 0.7404 | 0.8911 | — |
+| 単独軽量化実験（2026-12-09） | FP16 | 7.56 | 13.978 | — | 0.7403 | 0.8928 | — |
 | 元のmain-only | FP16 | 10.95 | 13.534 | — | 0.7456 | 0.9057 | — |
 
 共通1位は構成ID `225dc4fbfc54de6f1c47`。v4の順位1はv3の同じ学習を再利用する。自前テスト1,074枚、ImVisible 1,044枚、各3 seed平均。GT/rawの共通1位ではFP16化で容量が約半分になり、信号の自前macro F1は同じだった。

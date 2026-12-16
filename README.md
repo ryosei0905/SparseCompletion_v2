@@ -199,9 +199,9 @@ Signal V3 completed GT/raw evaluation. Against V2, in-house Green precision impr
 
 Paired augmentation V2 compared `paired-full` against the matched GT/raw `main-only` control. Two-point angle MAE rose from 13.534° to 15.919°, overall depth RMSE from 2.7648 m to 2.9342 m, and 2–5 m RMSE from 0.7453 m to 0.7736 m. Signal macro F1 fell from 0.9057 to 0.8972. Angle and overall depth worsened in all three paired seeds. The comparison also changes the update count from 116 to 233 per epoch.
 
-共通1位を対照にしたエンコーダー・デコーダー比較では、EfficientNet-B0と軽量デコーダーの構成で推論パラメータが30.9%減り、2〜5 m RMSEが0.7331 mから0.6900 mに改善した。2点角度MAEは8.110°から8.295°、自前信号macro F1は0.9352から0.9342、ImVisible macro F1は0.9247から0.9200。GT/raw・各3 seedのPyTorch評価。新規構成の学習済みTFLite評価は未実施。
+共通1位を対照にしたエンコーダー・デコーダー比較では、EfficientNet-B0と軽量デコーダーの構成で推論パラメータが30.9%減り、2〜5 m RMSEが0.7331 mから0.6900 mに改善した。2点角度MAEは8.110°から8.295°、自前信号macro F1は0.9352から0.9342、ImVisible macro F1は0.9247から0.9200。GT/raw・各3 seedのPyTorch評価。学習済みB0＋軽量デコーダーのFP32・FP16の評価を下に掲載した。
 
-With the shared Integrated V3/V4 winner as the control, retaining EfficientNet-B0 and using the lightweight decoder reduced inference parameters by 30.9% and improved the 2–5 m RMSE from 0.7331 m to 0.6900 m. Two-point angle MAE changed from 8.110° to 8.295°. In-house signal macro F1 changed from 0.9352 to 0.9342, and ImVisible macro F1 from 0.9247 to 0.9200. These are three-seed GT/raw PyTorch test means. Evaluation of the newly trained TFLite exports is pending.
+With the shared Integrated V3/V4 winner as the control, retaining EfficientNet-B0 and using the lightweight decoder reduced inference parameters by 30.9% and improved the 2–5 m RMSE from 0.7331 m to 0.6900 m. Two-point angle MAE changed from 8.110° to 8.295°. In-house signal macro F1 changed from 0.9352 to 0.9342, and ImVisible macro F1 from 0.9247 to 0.9200. These are three-seed GT/raw PyTorch test means. The following section reports the trained B0 lightweight decoder in both TFLite formats.
 
 GT/rawの近距離重み付けは、元のmain-onlyに対し2～5 m RMSEを0.7453 mから0.6947 mに改善した。欠損マスクの単独変更は、2点角度MAEを13.534°から10.081°、信号macro F1を0.9057から0.9389に改善した。統合の修正マスク条件は修正マスクの対照と比較する。
 
@@ -215,15 +215,38 @@ B0＋軽量デコーダーでは、GTが2〜5 mの画素を5 m以上と推定し
 
 For B0 with the lightweight decoder, the image-wise share of pixels with sensor depth 2–5 m predicted at 5 m or farther increased from 6.82% to 14.61%. The test sessions are held out, while all five test dates also appear in training.
 
+## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
+
+GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
+
+The shared Integrated V3/V4 winner and EfficientNet-B0 with the lightweight decoder were compared using the GT/raw checkpoints selected on validation for seeds 42, 43 and 44. Both TFLite formats were tested on 1,074 in-house images and 1,044 ImVisible images. F1 is macro-averaged.
+
+| 構成 / Configuration | 形式 / Format | 容量 (MiB) | CPU中央値 / Median (ms) | CPU P90 (ms) | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 自前 F1 | ImVisible F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B0＋従来デコーダー | FP32 | 21.79 | 25.92 | 26.47 | 8.110 | 6.473 | 0.7331 | 0.9352 | 0.9247 |
+| B0＋従来デコーダー | FP16 | 10.96 | 25.91 | 26.47 | 8.108 | 6.473 | 0.7334 | 0.9352 | 0.9244 |
+| B0＋軽量デコーダー | FP32 | 15.05 | 9.15 | 9.57 | 8.295 | 6.334 | 0.6900 | 0.9342 | 0.9200 |
+| B0＋軽量デコーダー | FP16 | 7.58 | 9.13 | 9.57 | 8.304 | 6.331 | 0.6901 | 0.9342 | 0.9200 |
+
+CPUはWindowsのAMD Ryzen 7 9700X、TFLite XNNPACK・4スレッド。横256×縦512の画像を1枚ずつ入力し、各ファイルの自前テストの先頭10枚を除いたTFLite呼び出し時間を計測した。表の中央値とP90は各seedの値を平均した。FP16は重みを半精度で格納し、入力と出力はFP32。
+
+CPU inference was measured on Windows with an AMD Ryzen 7 9700X and TFLite XNNPACK using four threads. One 256 × 512 image was passed per call. The first 10 in-house images per model were excluded. The reported median and P90 are means of the seed-level statistics. FP16 stores weights in half precision and keeps FP32 input and output.
+
+FP16同士では、軽量型で容量が30.9%、CPU推論中央値が64.8%減り、2〜5 m RMSEが4.33 cm改善した。2点角度MAEは0.196°増え、直接角度MAEは0.142°減った。近距離深度は3 seedすべてで改善した。2点角度はseed 42・44で改善し、43で大きく悪化した。入口の推定位置で読んだ深度MAEは0.9265 mから0.9332 mに増えた。自前GreenのF1は89.26%から90.53%に改善し、RedのF1は92.24%から90.70%に低下した。
+
+Between the FP16 models, the lightweight decoder reduced file size by 30.9%, median CPU time by 64.8% and 2–5 m RMSE by 4.33 cm. Two-point angle MAE increased by 0.196°, while direct angle MAE decreased by 0.142°. Near-depth RMSE improved for every seed. The two-point angle improved for seeds 42 and 44 and worsened substantially for seed 43. Depth MAE sampled at the predicted entrance went from 0.9265 m to 0.9332 m. In-house Green F1 rose from 89.26% to 90.53%, while Red F1 fell from 92.24% to 90.70%.
+
+[seed別・クラス別の結果 / Per-seed and per-class results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#学習済みモデルのtflite評価--trained-tflite-evaluation) · [学習済み軽量モデル / Trained lightweight exports](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/2026-12-15-integrated-mobile-comparison-v1)
+
 ## TFLite変換 / TFLite export
 
-統合実験の[変換済みモデル66本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各33本です。
+統合実験の[変換済みモデル72本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各36本です。
 
-Download the [66 integrated TFLite models](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models) (33 FP32 and 33 FP16 exports).
+Download the [72 integrated TFLite models](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models) (36 FP32 and 36 FP16 exports).
 
 FP32・FP16の変換手順は [TFLite変換](TFLITE_EXPORT.md) を参照してください。
 See [TFLite export](TFLITE_EXPORT.md) for FP32 and FP16 conversion.
 
-保存済みの [TFLite評価一覧](TFLITE_RESULTS.md) では、実験25ブランチ中17で全テスト評価を確認した。統合V3/V4の共通1位はFP16で10.96 MiB、2点角度MAE 8.108°、2～5 m RMSE 0.7334 m、自前信号macro F1 0.9352。局所的な深度差と未評価の構成も一覧に記載した。
+保存済みの [TFLite評価一覧](TFLITE_RESULTS.md) には、2026-12-15時点で全テスト評価を確認した17ブランチと、今回の軽量デコーダー比較を掲載した。統合V3/V4の共通1位はFP16で10.96 MiB、2点角度MAE 8.108°、2～5 m RMSE 0.7334 m、自前信号macro F1 0.9352。局所的な深度差と未評価の構成も一覧に記載した。
 
 See the [saved TFLite evaluation index](TFLITE_RESULTS.md) for branch coverage, FP32/FP16 accuracy and file sizes, and depth conversion discrepancies.
