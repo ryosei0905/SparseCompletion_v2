@@ -28,6 +28,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [旧2中点・直接角度 / Historical native geometry](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-06-angle-native-geometry-v2-bbox-height#学習手順--how-to-train) | `START_ANGLE_NATIVE.cmd` |
 | [格子ヘッド / Spatial-grid head](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v1#学習手順--how-to-train) | `START_ANGLE_SPATIAL_GRID.cmd` |
 | [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#学習手順) | `START_DEPTH_ZONED_RMSE.cmd` |
+| [PCGradと勾配診断 / PCGrad and gradient diagnostics](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-pcgrad-main-only-v1#実行方法) | `START_PCGRAD.cmd` |
 | [4点と直接角度 V2 / Four points and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_FOUR_POINT.cmd |
 | [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_NATIVE.cmd |
 | [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_SPATIAL_GRID.cmd |
@@ -143,6 +144,10 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
 
 ## 追加実験の評価結果 / Additional experiment results
+
+GT/rawの100エポック目で、勾配の方向を3 seed・各20バッチで比較した。エンコーダーのタスク対の衝突は `main-only` と距離帯別RMSE版の両方で69/180（38.3%）。勾配ノルムの平均は深度が信号の約548〜627倍で、学習終盤では方向の衝突より勾配の大きさの差が目立った。PCGrad本学習のテスト値は未取得。 [勾配診断の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-pcgrad-main-only-v1#結果)
+
+At epoch 100, the paired GT/raw diagnostic used three seeds and 20 matching batches per seed. Main-only and zoned RMSE each had 69/180 negative encoder task-pair cosines (38.3%). The mean encoder gradient norm for depth was roughly 548–627 times that for signal. This is an end-of-training diagnostic, with PCGrad test results pending. [Gradient diagnostic results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-pcgrad-main-only-v1#results)
 
 以下は自前finalテスト1,074枚のGT/raw、3 seed平均。各READMEには保存済みの他条件も掲載した。bbox-heightはbbox・高さありの旧構成、12/07の角度V1/V2はbbox・高さなし。統合V1/V2は元のマスク、統合V3/V4は修正マスクを使用する。旧統合からの再利用やV3/V4の共通順位1は、各READMEの比較表で確認できる。
 
