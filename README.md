@@ -19,7 +19,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [移入元の基準学習 / Imported baseline](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main#学習手順--how-to-train) | `START_FINAL_BASELINE.cmd` |
 | [bbox・高さの補助タスク比較 / Auxiliary-task ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1#学習手順--how-to-train) | `START_AUX_ABLATION.cmd` |
 | [学習時のデータ拡張 / Training augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1#学習手順--how-to-train) | `START_AUGMENTATION.cmd` |
-| [元画像と左右反転の併用 / Paired horizontal-flip augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/augmentation-v2#実行--usage) | `START_AUGMENTATION.cmd` |
+| [元画像と左右反転の併用 / Paired horizontal-flip augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-augmentation-v2#実行--usage) | `START_AUGMENTATION.cmd` |
 | [ImVisible信号識別 v1 / ImVisible signal V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
 | [ImVisible信号識別 v2 / ImVisible signal V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
 | [4点＋補助損失 / Four points with auxiliary losses](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#学習手順--how-to-train) | `START_ANGLE_FOUR_POINT.cmd` |
@@ -155,7 +155,7 @@ The table contains three-seed GT/raw means on the 1,074-image final test set. Ot
 
 | 実験 / Experiment | 構成 / Profile | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| [元画像と左右反転の併用 / Paired horizontal-flip augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/augmentation-v2#結果--results) | paired-full | 15.919 | — | 0.7736 | 0.8972 |
+| [元画像と左右反転の併用 / Paired horizontal-flip augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-augmentation-v2#結果--results) | paired-full | 15.919 | — | 0.7736 | 0.8972 |
 | [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | angle | 13.082 | — | 0.7302 | 0.8923 |
 | [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | midpoint | 14.371 | — | 0.7180 | 0.8955 |
 | [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | midpoint-angle | 12.840 | — | 0.7571 | 0.8996 |
