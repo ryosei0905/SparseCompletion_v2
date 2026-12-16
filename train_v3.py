@@ -42,7 +42,7 @@ def run_name(cfg):
     return f"v3_{cfg['depth_source']}_{cfg['kpt_order']}_{cfg['encoder_name']}_{cfg['depth_loss_name']}"
 
 
-def train(cfg, *, resume=None, epoch_hook=None):
+def train(cfg, *, resume=None, epoch_hook=None, backward_hook=None):
     assert cfg["depth_source"] in ("gt", "pseudo")
     name = run_name(cfg)
     device = cfg["device"]
@@ -69,6 +69,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
                          max_objects=cfg["max_objects"], **cfg.get("model_options", {})).to(device)
     has_bbox = hasattr(model, "bbox_head")
     has_height = hasattr(model, "height_head")
+    if backward_hook is not None and (has_bbox or has_height):
+        raise ValueError("The three-task backward hook requires the main-only model")
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
@@ -127,7 +129,12 @@ def train(cfg, *, resume=None, epoch_hook=None):
 
             opt.zero_grad(set_to_none=True)
             if not torch.isfinite(loss):raise FloatingPointError('Nonfinite training loss')
-            loss.backward()
+            if backward_hook is not None and use_det:
+                task_losses = (cfg["w_depth"] * l_depth, cfg["w_obj"] * l_obj + cfg["w_kpt"] * l_kpt,
+                               cfg["w_light"] * l_light)
+                backward_hook(model, loss, task_losses, cfg["seed"], epoch, n)
+            else:
+                loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0,error_if_nonfinite=True)
             opt.step(); sched.step()
             agg["total"] += loss.item(); n += 1

@@ -108,7 +108,8 @@ def select(history, reference):
                key=lambda row: (score(row, reference), -row["epoch"]))
 
 
-def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw", model_options=None):
+def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw", model_options=None,
+               backward_hook=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -147,7 +148,7 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
               f"2-5m {validation[METRICS[1]]:.3f} m | macro F1 {validation[METRICS[2]]:.4f}", flush=True)
 
     if len(history) < EPOCHS:
-        train(cfg, resume=state, epoch_hook=save_epoch)
+        train(cfg, resume=state, epoch_hook=save_epoch, backward_hook=backward_hook)
     write_json(folder / "validation.json", history)
     return history, weights, run_name(cfg)
 
@@ -279,8 +280,8 @@ def prepare_teachers(rows, snapshot):
                          "calibration_sha256": digest(teacher_dir / "_calib_log.json")})
 
 
-def verify_teachers(rows, snapshot):
-    coverage = read_json(GRID / "teacher_coverage.json")
+def verify_teachers(rows, snapshot, *, grid=GRID):
+    coverage = read_json(grid / "teacher_coverage.json")
     if coverage["snapshot"] != snapshot.name:
         raise ValueError("The cached teachers use a different model revision")
     hashes = coverage["labels_sha256"]
