@@ -75,6 +75,19 @@ Near-depth RMSE rose by 0.98–1.07 m with flipped input and by 0.40–0.44 m wi
 
 As a cross-check, we reflected RGB, ground-truth depth, validity masks, boxes and keypoints together and reran all 1,074 images per checkpoint. Across both models and all three seeds, near-depth RMSE differed by at most 0.000000004 m and point-angle MAE by at most 0.0000022°. Signal confusion matrices matched exactly. Mirroring bbox coordinates in either direction gave IoUs within 0.000001. Rounding the entrance to a raster location in the reflected frame changed patch membership and the number of eligible entrances from 227 to 225. The table uses original-frame patches and the same 227 targets for each mode.
 
+反転による近距離RMSEの増加に伴い、GTが2〜5 mの画素を遠く見積もる傾向が強まった。次の集計は、該当する深度を持つ1,070枚で指標を画像ごとに求め、その平均を3 seedで集計したもの。平均符号付き誤差は「予測深度 − センサ深度」。
+
+Mirroring increased overestimation in the 2–5 m band. Compute each metric per image on the 1,070 images containing this band and average across images and three seeds. Signed error is predicted depth minus sensor depth.
+
+| 構成 / Model | 平均符号付き誤差 / Mean signed error (m), original → flip | 5 m以上と推定した割合 / Predicted ≥5 m, original → flip |
+| --- | ---: | ---: |
+| 共通1位 / Shared winner | +0.086 → +0.583 | 7.51% → 15.07% |
+| B0＋軽量デコーダー / Lightweight decoder | +0.064 → +0.576 | 6.82% → 14.61% |
+
+固定分割の学習210セッションとテスト66セッションに重複はない。テストの撮影日5日はすべて学習にも含まれる。データ一覧は交差点ID・機種・天候を記録していないため、反転テストからは画像の向きへの感度を判断できる。新しい場所や撮影条件での精度は、それらの条件を訓練から外した実画像で測る必要がある。
+
+The fixed split uses 210 training and 66 test sessions with no overlap. All five test capture dates occur in training. The manifest has no intersection, device or weather identifier. The flip test measures sensitivity to image orientation. Accuracy under new sites and capture conditions requires real images held out along those dimensions.
+
 ## 実行方法 / Usage
 
 このブランチのチェックアウトで実行する。引数なしはGT/rawの4構成。保存済みの共通1位を照合して再利用するため、新規の上限は3構成×3 seed×100エポック。選択した条件で中断後に同じコマンドを実行すると続きから再開する。
