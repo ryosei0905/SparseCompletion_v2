@@ -211,6 +211,10 @@ For GT/raw, near-range weighting improved 2–5 m RMSE from 0.7453 m to 0.6947 m
 
 For B0 with the lightweight decoder, near-depth RMSE was 0.690 m on original inputs, 1.713 m on flipped inputs, and 1.107 m for the average of aligned predictions. The shared winner showed the same pattern. Averaging increased near-depth RMSE for every seed of both configurations. Re-evaluating against mirrored ground truth reproduced near-depth RMSE and point-angle MAE within numerical precision for all six checkpoints.
 
+B0＋軽量デコーダーでは、GTが2〜5 mの画素を5 m以上と推定した割合が6.82%から14.61%へ増えた（画像・seed平均）。固定テストは撮影セッション単位で学習と分離されている。テストの撮影日5日は学習にも含まれる。 [反転時の誤差方向と固定分割](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#左右反転を使ったテスト--horizontal-flip-inference)
+
+For B0 with the lightweight decoder, the image-wise share of pixels with sensor depth 2–5 m predicted at 5 m or farther increased from 6.82% to 14.61%. The test sessions are held out, while all five test dates also appear in training.
+
 ## TFLite変換 / TFLite export
 
 統合実験の[変換済みモデル66本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各33本です。
