@@ -34,6 +34,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_SPATIAL_GRID.cmd |
 | [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_NEAR_RANGE.cmd |
 | [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_ENTRANCE.cmd |
+| [入口距離の直接回帰 / Direct entrance-distance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-depth-entrance-distance-regression-v1#学習手順--usage) | `START_ENTRANCE_REGRESSION.cmd` |
 | [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_LIGHTWEIGHT.cmd |
 | [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ENCODER_COMPARISON.cmd |
 | [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_PIPELINE_SCHEDULE.cmd |
@@ -144,6 +145,10 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
 
 ## 追加実験の評価結果 / Additional experiment results
+
+入口距離の直接回帰では、GT/rawの3 seedを各100エポック学習し、入口距離を使う同じ検証スコアで `main-only` と回帰版の重みを選んだ。自前1,074枚のテストでは入口645箇所のMAEが2.276→1.680 m、角度MAEが13.243→9.318°、信号macro F1が0.8977→0.9190に改善し、パラメータが34.9%減った。2〜5 mの222箇所では入口MAEが1.284→1.386 m、P90が3.342→3.714 mに悪化した。ここでの深度指標は入口ごとの距離誤差。 [距離帯・信号クラス・seed別の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-depth-entrance-distance-regression-v1#結果)
+
+Direct entrance-distance regression completed GT/raw at 100 epochs for three seeds. With matched validation selection, the 1,074-image test gave an all-range entrance MAE of 2.276→1.680 m over 645 entrances, a point-angle MAE of 13.243→9.318°, and a signal macro F1 of 0.8977→0.9190. Parameters fell by 34.9%. Across 222 entrances at 2–5 m, MAE increased from 1.284 to 1.386 m and P90 from 3.342 to 3.714 m. These are per-entrance distance errors. [Detailed results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-depth-entrance-distance-regression-v1#results)
 
 GT/rawの100エポック目で、勾配の方向を3 seed・各20バッチで比較した。エンコーダーのタスク対の衝突は `main-only` と距離帯別RMSE版の両方で69/180（38.3%）。勾配ノルムの平均は深度が信号の約548〜627倍で、学習終盤では方向の衝突より勾配の大きさの差が目立った。PCGrad本学習のテスト値は未取得。 [勾配診断の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-pcgrad-main-only-v1#結果)
 
