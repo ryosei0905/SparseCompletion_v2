@@ -21,7 +21,8 @@ The [manifest](models/manifest.csv) records the selected epoch, file size and SH
 | 2026-12-13-integrated-multitask-v3 | 3 | 3 |
 | 2026-12-14-integrated-depth-mask-v3 | 3 | 3 |
 | 2026-12-14-integrated-depth-mask-v4 | 6 | 6 |
-| 合計 / Total | 33 | 33 |
+| 2026-12-15-integrated-mobile-comparison-v1 (EfficientNet-B0 + lightweight decoder) | 3 | 3 |
+| 合計 / Total | 36 | 36 |
 
 ## 考察 / Interpretation
 
