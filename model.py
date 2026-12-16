@@ -88,7 +88,8 @@ class UpBlock(nn.Module):
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True
+                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
+                    entrance_regression=False
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -97,6 +98,7 @@ class MultiTaskNet(nn.Module):
         self.max_objects = max_objects
         self.min_depth = min_depth
         self.max_depth = max_depth
+        self.entrance_regression = entrance_regression
 
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
         d1, d2, d3, d4 = decoder_ch
@@ -123,25 +125,30 @@ class MultiTaskNet(nn.Module):
             del self.height_head
         if not predict_bbox:
             del self.bbox_head
+        if entrance_regression:
+            # Initialize the retained heads in the same order as the dense model.
+            del self.up1, self.up2, self.up3, self.up4, self.depth_head
+            self.entrance_head = nn.Sequential(nn.Linear(c3 + c5 + 2, 64), nn.LeakyReLU(),
+                                               nn.Linear(64, 1))
 
-    def forward(self, x, height_cm=None, use_geometry=False):
+    def forward(self, x, height_cm=None, use_geometry=False, *, entrance_truth=None, entrance_fraction=1.0):
         H, W = x.shape[-2:]
         feats = self.encoder(x)                # list 5 feature multi-skala
         f1, f2, f3, f4, f5 = feats[-5], feats[-4], feats[-3], feats[-2], feats[-1]
 
         # ----- depth decoder -----
-        d = self.up1(f5, f4)
-        d = self.up2(d, f3)
-        d = self.up3(d, f2)
-        d = self.up4(d, f1)
-        depth = self.depth_head(d)
-        depth = F.interpolate(depth, size=(H, W), mode="bilinear", align_corners=False)
-        depth = F.softplus(depth)              # depth > 0 (meter)
-        depth = depth.clamp(min=self.min_depth, max=self.max_depth)  # batasan realistis
+        if not self.entrance_regression:
+            d = self.up1(f5, f4)
+            d = self.up2(d, f3)
+            d = self.up3(d, f2)
+            d = self.up4(d, f1)
+            depth = self.depth_head(d)
+            depth = F.interpolate(depth, size=(H, W), mode="bilinear", align_corners=False)
+            depth = F.softplus(depth).clamp(min=self.min_depth, max=self.max_depth)
 
         # ----- global head -----
-        g = self.gap(f5).flatten(1)
-        g = self.head_feat(g)
+        global_features = self.gap(f5).flatten(1)
+        g = self.head_feat(global_features)
         B = x.shape[0]
         M, K = self.max_objects, self.n_keypoints
 
@@ -149,12 +156,26 @@ class MultiTaskNet(nn.Module):
         kpt_reg     = torch.sigmoid(self.kpt_head(g)).view(B, M, K, 2)  # [B,M,K,2]
         light       = self.light_head(g)                                # [B,n_light]
 
-        out = {
-            "depth": depth, 
+        out = {} if self.entrance_regression else {"depth": depth}
+        out.update({
             "objectness": obj,
             "keypoints_reg": kpt_reg, 
             "light": light,
-        }
+        })
+        if self.entrance_regression:
+            centers = kpt_reg[..., 2:, :].mean(dim=-2).detach()
+            if entrance_truth is not None:
+                valid = torch.isfinite(entrance_truth).all(dim=-1, keepdim=True)
+                valid &= ((entrance_truth >= 0) & (entrance_truth < 1)).all(dim=-1, keepdim=True)
+                truth = torch.where(valid, entrance_truth, centers)
+                offset_px = (centers - truth) * centers.new_tensor((W, H))
+                close = offset_px.norm(dim=-1, keepdim=True) <= 8.0
+                centers = torch.where(close, truth.lerp(centers, entrance_fraction), truth)
+            grid = (centers * 2.0 - 1.0).unsqueeze(2)
+            local = F.grid_sample(f3, grid, padding_mode="border", align_corners=False).squeeze(-1).transpose(1, 2)
+            features = torch.cat((local, global_features.unsqueeze(1).expand(-1, M, -1), centers), dim=-1)
+            distance = self.entrance_head(features).squeeze(-1)
+            out["entrance_distance"] = F.softplus(distance).clamp(min=self.min_depth, max=self.max_depth)
         if hasattr(self, "bbox_head"):
             out["bbox"] = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)
         if hasattr(self, "height_head"):
@@ -166,6 +187,8 @@ class MultiTaskNet(nn.Module):
         # ----- jalur geometry (opsional) -----
         # saat deployment height tak diketahui -> pakai height prediksi model
         if use_geometry:
+            if self.entrance_regression:
+                raise ValueError("Geometry mode requires a dense depth map")
             if height_cm is None and "log_height" not in out:
                 raise ValueError("Geometry mode requires an explicit camera height")
             h_use = height_cm if height_cm is not None else torch.exp(out["log_height"])

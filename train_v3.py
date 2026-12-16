@@ -34,6 +34,7 @@ from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
 from evaluate_v3 import evaluate_model, evaluate_ckpt, print_table
+from entrance_distance import distance_loss, raw_entrance_center
 
 VAL_KEYS = ["delta1", "AbsRel", "mean_iou", "light_bal_acc", "kpt_px_idx", "kpt_px_canon", "kpt_spread"]
 
@@ -47,12 +48,16 @@ def train(cfg, *, resume=None, epoch_hook=None):
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
+    entrance_regression = cfg.get("model_options", {}).get("entrance_regression", False)
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
-    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
+    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
+                               return_raw_keypoints=entrance_regression and cfg["kpt_order"] == "canonical",
+                               **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
-                             return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
+                             return_raw_keypoints=(epoch_hook is not None or entrance_regression)
+                             and cfg["kpt_order"] == "canonical",
                              **ds_kw)
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
           f"depth_source={cfg['depth_source']} | kpt_order={cfg['kpt_order']}")
@@ -69,7 +74,11 @@ def train(cfg, *, resume=None, epoch_hook=None):
                          max_objects=cfg["max_objects"], **cfg.get("model_options", {})).to(device)
     has_bbox = hasattr(model, "bbox_head")
     has_height = hasattr(model, "height_head")
-    depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
+    if not entrance_regression:
+        depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
+    val_keys = ([k for k in VAL_KEYS if k not in {"delta1", "AbsRel"}]
+                + ["entrance_2-5m_MAE_m", "entrance_2-5m_RMSE_m", "entrance_2-5m_P90_m"]
+                if entrance_regression else VAL_KEYS)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg["lr"] * 10, epochs=cfg["epochs"],
@@ -89,7 +98,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
     log_w = csv.writer(log_f)
     if not start:
         log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + [f"val_{k}" for k in VAL_KEYS] + ["sec"])
+                        "lr", "det_active"] + [f"val_{k}" for k in val_keys] + ["sec"])
 
     history = []
     metadata=dict(config=cfg,source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in Path('.').glob('*.py')},
@@ -107,12 +116,16 @@ def train(cfg, *, resume=None, epoch_hook=None):
             for k in batch:
                 if torch.is_tensor(batch[k]):
                     batch[k] = batch[k].to(device, non_blocking=True)
-            out = model(batch["image"])
-
-            if use_teacher:
-                l_depth, _, _ = depth_loss_teacher_only(depth_fn, out["depth"], batch)
+            if entrance_regression:
+                fraction = max(0.0, min(1.0, (epoch + 1 - cfg["detection_start_epoch"]) / 15.0))
+                out = model(batch["image"], entrance_truth=raw_entrance_center(batch), entrance_fraction=fraction)
+                l_depth = distance_loss(out["entrance_distance"], batch, use_teacher=use_teacher)
             else:
-                l_depth, _, _ = depth_loss_fn(depth_fn, out["depth"], batch, w_teacher=0.0)
+                out = model(batch["image"])
+                if use_teacher:
+                    l_depth, _, _ = depth_loss_teacher_only(depth_fn, out["depth"], batch)
+                else:
+                    l_depth, _, _ = depth_loss_fn(depth_fn, out["depth"], batch, w_teacher=0.0)
             loss = cfg["w_depth"] * l_depth
             agg["depth"] += float(l_depth.detach())
 
@@ -137,18 +150,23 @@ def train(cfg, *, resume=None, epoch_hook=None):
         row = {k: agg[k] / max(n, 1) for k in agg}
         val = evaluate_model(model, val_ds, device, num_workers=cfg["num_workers"],
                              include_test_metrics=epoch_hook is not None,
-                             final_breakdown=epoch_hook is not None)
+                             final_breakdown=epoch_hook is not None, include_entrance=entrance_regression)
         sec = time.time() - t0
+        if entrance_regression:
+            distance_rmse = val["entrance_2-5m_RMSE_m"]
+            val_text = "entrance RMSE --" if distance_rmse is None else f"entrance RMSE {distance_rmse:.3f} m"
+        else:
+            val_text = f"d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
               + (f" kpt {row['kpt']:.4f}" if use_det else "")
               + (f" iou {row['iou']:.3f}" if use_det and has_bbox else "")
-              + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
+              + f" || val {val_text}"
               + (f" IoU {val['mean_iou']:.3f}" if has_bbox else "")
               + f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f} | {sec:.0f}s", flush=True)
         log_w.writerow([epoch, row["total"], row["depth"], row["obj"], row["bbox"] if has_bbox else None,
                         row["iou"] if has_bbox else None, row["kpt"], row["light"],
                         row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
-                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)])
+                       + [val.get(k) for k in val_keys] + [round(sec, 1)])
         log_f.flush()
         if epoch_hook is not None:
             epoch_hook(epoch + 1, model, opt, sched, val, row, sec)

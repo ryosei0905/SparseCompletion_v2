@@ -28,6 +28,7 @@ from model import MultiTaskNet
 from box_ops import cxcywh_to_xyxy, box_iou
 from evaluate import compute_depth_metrics, compute_depth_metrics_zoned, ZONES
 from kpt_order import canonicalize_tensor, CANON_NAMES
+from entrance_distance import EntranceMetrics
 
 DEPTH_KEYS = ["RMSE", "RMSE_log", "AbsRel", "SqRel", "delta1", "delta2", "delta3"]
 LIGHT_NAMES = ["No-Light", "Green", "Red"]
@@ -58,12 +59,15 @@ def _pairwise_mean(xy):
 
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
-                   final_breakdown=False):
+                   final_breakdown=False, include_entrance=False):
     model.eval()
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False,
                     num_workers=num_workers, collate_fn=collate_fn)
     H, W = IMG_SIZE
     scale = torch.tensor([W, H], dtype=torch.float32, device=device)
+    has_dense_depth = not getattr(model, "entrance_regression", False)
+    entrance = EntranceMetrics() if include_entrance else None
+    near_pair_matches = near_pair_count = 0
 
     dsum = {k: 0.0 for k in DEPTH_KEYS}; dn = 0
     final_breakdown = final_breakdown and include_test_metrics
@@ -84,6 +88,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
             if torch.is_tensor(batch[k]):
                 batch[k] = batch[k].to(device)
         out = model(batch["image"])
+        if entrance is not None:
+            entrance.add(out, batch)
         B = batch["image"].shape[0]
         if "log_height" in out:
             height_errors.extend((out['log_height'].float().exp()-batch['height_cm']).abs().flatten().cpu().tolist())
@@ -91,7 +97,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         object_cm+=torch.tensor([(predicted&target).sum().item(),(predicted&~target).sum().item(),(~predicted&target).sum().item(),(~predicted&~target).sum().item()])
 
         # ---- depth vs GT sensor, per gambar ----
-        for b in range(B):
+        for b in range(B if has_dense_depth else 0):
             mask = batch["depth_mask"][b:b+1] > 0.5
             m = compute_depth_metrics(out["depth"][b:b+1], batch["depth"][b:b+1], mask)
             if m is not None:
@@ -125,12 +131,18 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
             gt = batch["keypoints"][sel][..., :2] * scale
             if include_test_metrics and (measure_angle or "raw_keypoints" in batch):
                 raw_gt = batch.get("raw_keypoints", batch["keypoints"])[sel][..., :2] * scale
-                errors, invalid = midpoint_angle_errors(pr, raw_gt)
+                angle_points = pr
+                if include_entrance and ds.kpt_order == "canonical":
+                    raw_order = (raw_gt.unsqueeze(2) - gt.unsqueeze(1)).square().sum(-1).argmin(-1)
+                    angle_points = pr.gather(1, raw_order.unsqueeze(-1).expand(-1, -1, pr.shape[-1]))
+                    near_pair_matches += int((raw_order[:, 2:] >= 2).all(-1).sum().item())
+                    near_pair_count += len(raw_order)
+                errors, invalid = midpoint_angle_errors(angle_points, raw_gt)
                 angle_sum += errors.sum().item()
                 angle_count += errors.numel()
                 invalid_predictions += invalid
                 if final_breakdown:
-                    nonshort, _ = midpoint_angle_errors(pr, raw_gt, min_target_length_px=32)
+                    nonshort, _ = midpoint_angle_errors(angle_points, raw_gt, min_target_length_px=32)
                     nonshort_sum += nonshort.sum().item()
                     nonshort_count += nonshort.numel()
             d_idx = (pr - gt).norm(dim=-1)                             # [N,4]
@@ -142,10 +154,17 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
             ratio = _pairwise_mean(pr) / _pairwise_mean(gt).clamp(min=1e-6)
             spread_sum += ratio.sum().item(); spread_n += ratio.numel()
 
-    res = {k: dsum[k] / max(dn, 1) for k in DEPTH_KEYS}
-    for z in zlabels:
-        for k in ["RMSE", "delta1", "AbsRel"]:
-            res[f"{z}_{k}"] = zsum[z][k] / zn[z] if zn[z] else float("nan")
+    res = {}
+    if has_dense_depth:
+        res.update({k: dsum[k] / max(dn, 1) for k in DEPTH_KEYS})
+        for z in zlabels:
+            for k in ["RMSE", "delta1", "AbsRel"]:
+                res[f"{z}_{k}"] = zsum[z][k] / zn[z] if zn[z] else float("nan")
+    if entrance is not None:
+        res.update(entrance.summary())
+        if near_pair_count:
+            res.update(canonical_entrance_pair_matches=near_pair_matches,
+                       canonical_entrance_pair_count=near_pair_count)
     if hasattr(model, "bbox_head"):
         res["mean_iou"] = iou_sum / max(iou_n, 1)
     tot = light_cm.sum().item()
@@ -174,7 +193,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     if final_breakdown:
         res.update(point_angle_nonshort_mae_deg=nonshort_sum / nonshort_count if nonshort_count else None,
                    point_angle_nonshort_count=nonshort_count)
-        res["2-5m_image_count"] = zn["2-5m"]
+        if has_dense_depth:
+            res["2-5m_image_count"] = zn["2-5m"]
     res["kpt_px_idx"] = kidx_sum / max(kn, 1)
     res["kpt_px_canon"] = kcan_sum / max(kn, 1)
     n_obj = kn / 4 if kn else 1
@@ -204,18 +224,22 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  model_options=None):
+                  model_options=None, include_entrance=False, checkpoint_name=None):
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    info = parse_v3_name(path)
+    info = parse_v3_name(checkpoint_name or path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
-                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical")
+                         return_raw_keypoints=(split == "test" or include_entrance) and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
                          max_objects=max_objects, **(model_options or {})).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
+    if model.entrance_regression:
+        info["loss"] = "entrance-smooth-l1"
     res = evaluate_model(model, ds, device, num_workers=num_workers,
-                         include_test_metrics=split == "test", final_breakdown=final_breakdown)
-    return {**info, "split": split, "n_samples": len(ds), **res}
+                         include_test_metrics=split == "test" or include_entrance, final_breakdown=final_breakdown,
+                         include_entrance=include_entrance)
+    metrics = {"parameters": sum(p.numel() for p in model.parameters())} if include_entrance else {}
+    return {**info, "split": split, "n_samples": len(ds), **metrics, **res}
 
 
 def print_table(rows):

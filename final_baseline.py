@@ -97,18 +97,19 @@ def final_inputs(data_root):
     return rows, coco, {"dataset_id": DATASET_ID, **hashes, "counts": counts}
 
 
-def score(metrics, reference):
+def score(metrics, reference, metric_keys=METRICS):
     """Mean relative change, oriented so an improvement is positive in every task."""
     return mean((metrics[k] - reference[k]) / reference[k] * (1 if k == "light_macro_f1" else -1)
-                for k in METRICS)
+                for k in metric_keys)
 
 
-def select(history, reference):
+def select(history, reference, metric_keys=METRICS):
     return max((row for row in history if 6 <= row["epoch"] <= EPOCHS),
-               key=lambda row: (score(row, reference), -row["epoch"]))
+               key=lambda row: (score(row, reference, metric_keys), -row["epoch"]))
 
 
-def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw", model_options=None):
+def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw", model_options=None,
+               metric_keys=METRICS):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -123,6 +124,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
            "log_dir": str(folder)}
     if model_options is not None:
         cfg["model_options"] = model_options
+        if model_options.get("entrance_regression"):
+            cfg["depth_loss_name"] = "entrance-smooth-l1"
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -133,7 +136,7 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
             logs.write_bytes(csv_data(rows))
 
     def save_epoch(epoch, model, optimizer, scheduler, validation, losses, seconds):
-        if not all(isfinite(validation[k]) for k in METRICS):
+        if not all(validation.get(k) is not None and isfinite(validation[k]) for k in metric_keys):
             raise ValueError(f"Nonfinite validation metric at seed {seed}, epoch {epoch}")
         weights_path = weights / f"epoch_{epoch:03d}.pt"
         row = {"epoch": epoch, "validation": validation, "losses": losses, "seconds": seconds}
@@ -143,8 +146,9 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
                           "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
                           "rng": torch.get_rng_state(), "cuda_rng": torch.cuda.get_rng_state_all()})
         write_json(folder / "validation.json", history)
-        print(f"seed {seed} | {epoch}/{EPOCHS} | 2pt {validation[METRICS[0]]:.3f} deg | "
-              f"2-5m {validation[METRICS[1]]:.3f} m | macro F1 {validation[METRICS[2]]:.4f}", flush=True)
+        measure = "entrance 2-5m" if metric_keys[1] != METRICS[1] else "2-5m"
+        print(f"seed {seed} | {epoch}/{EPOCHS} | 2pt {validation[metric_keys[0]]:.3f} deg | "
+              f"{measure} {validation[metric_keys[1]]:.3f} m | macro F1 {validation[metric_keys[2]]:.4f}", flush=True)
 
     if len(history) < EPOCHS:
         train(cfg, resume=state, epoch_hook=save_epoch)
@@ -279,8 +283,8 @@ def prepare_teachers(rows, snapshot):
                          "calibration_sha256": digest(teacher_dir / "_calib_log.json")})
 
 
-def verify_teachers(rows, snapshot):
-    coverage = read_json(GRID / "teacher_coverage.json")
+def verify_teachers(rows, snapshot, *, grid=GRID):
+    coverage = read_json(grid / "teacher_coverage.json")
     if coverage["snapshot"] != snapshot.name:
         raise ValueError("The cached teachers use a different model revision")
     hashes = coverage["labels_sha256"]
