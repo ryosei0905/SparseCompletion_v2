@@ -44,7 +44,20 @@
 
 4教師条件の照合、GT/rawの保存済み6チェックポイント（main-only・距離帯別RMSEの各3 seed）の診断スモーク、GT/rawとPseudo/canonicalの実データを用いたCUDAでのPCGrad更新スモークを確認した。本学習とテスト比較は実行待ち。
 
+2026-12-16のGT/raw診断では、両モデルの100エポック目を3 seed × 20バッチで比較した。衝突はコサイン類似度が負だった回数。各組は60比較で、すべて有効だった。
+
+| 勾配を測った層 | タスクの組 | main-only 衝突率 | 距離帯別RMSE 衝突率 | 平均コサイン main-only / 距離帯別RMSE |
+| --- | --- | ---: | ---: | ---: |
+| エンコーダー | 深度・横断歩道 | 23/60（38.3%） | 24/60（40.0%） | +0.0113 / +0.0106 |
+| エンコーダー | 深度・信号 | 25/60（41.7%） | 27/60（45.0%） | +0.0187 / +0.0061 |
+| エンコーダー | 横断歩道・信号 | 21/60（35.0%） | 18/60（30.0%） | +0.0241 / +0.0246 |
+| 共有全結合層 | 横断歩道・信号 | 20/60（33.3%） | 20/60（33.3%） | +0.0252 / +0.0168 |
+
+エンコーダーの3組を合計すると、両モデルとも69/180（38.3%）。負の組だけの平均コサインは、組ごとにmain-onlyで−0.048～−0.033、距離帯別RMSEで−0.050～−0.042。エンコーダーの勾配ノルムの平均は、深度／横断歩道／信号の順に、main-onlyで1.745／0.344／0.00318、距離帯別RMSEで1.761／0.354／0.00281だった。
+
 ## 考察
+
+学習終盤では、距離帯別RMSEを加えたときの精度低下を説明できるほど衝突が一貫して増えた証拠は得られなかった。タスク間で観測された違いは、衝突の強さより勾配の大きさの差が目立つ。初期・中盤に同じ傾向があるか、PCGradでテスト精度が改善するかは未確認。
 
 2中点角度MAE、2〜5 m深度RMSE、信号のクラス別適合率・再現率・F1とmacro F1を確認し、seed別の比較から改善と悪化の両方を見る。PCGradの効果はテスト値で判断する。推論の構造・パラメータ数・演算は共通。学習ではタスクごとに勾配を求める分、計算とメモリの負荷が増える。
 
@@ -62,6 +75,10 @@ Run `.\START_PCGRAD.cmd --verify --condition all` to verify the saved controls, 
 
 All four control protocols were verified. The paired GT/raw diagnostic was smoke-tested on six saved checkpoints. A CUDA training-step smoke test passed with real GT/raw and pseudo/canonical batches. Full training and test results are pending.
 
+The paired GT/raw diagnostic compared epoch 100 for three seeds and 20 matching batches per seed. The table above gives the fraction of negative cosine similarities. Both models had 69 conflicts out of 180 encoder task-pair comparisons (38.3%). Encoder gradient norms averaged 1.745/0.344/0.00318 for depth/crosswalk/signal in main-only and 1.761/0.354/0.00281 with zoned RMSE.
+
 ## Interpretation
+
+The epoch-100 measurements did not show a consistent rise in gradient conflicts with zoned RMSE. Gradient magnitude imbalance was more prominent than directional conflict. The diagnostic covers the end of training only. The test effect of PCGrad remains open.
 
 Compare paired two-midpoint angle MAE, 2–5 m depth RMSE, and macro and per-class signal scores across all seeds. Gradient conflict statistics describe training behavior. Held-out test results determine whether the change helps. The inference model and parameter count are identical to main-only; the extra gradient work is incurred during training.
