@@ -31,6 +31,7 @@ from torch.utils.data import DataLoader
 from dataset import CrossingDataset, collate_fn
 from augmentation import TrainingAugmentation
 from entrance_depth import entrance_depth_loss
+from entrance_distance import distance_loss, raw_entrance_center
 from geometry_supervision import geometry_losses, to_raw_order
 from model import MultiTaskNet
 from loss import SILogLoss, SoftDeltaLoss
@@ -50,6 +51,7 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     name = run_name(cfg)
     device = cfg["device"]
     use_teacher = cfg["depth_source"] == "pseudo"
+    scalar = cfg.get("model_options", {}).get("entrance_regression", False)
     entrance_settings = cfg.get("entrance_depth_settings")
     geometry_weights = cfg.get("geometry_weights", {})
     canonical = cfg["kpt_order"] == "canonical"
@@ -63,11 +65,11 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
                  kpt_order=cfg["kpt_order"])
     train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
                                augmentation=augmentation,
-                               return_raw_keypoints=entrance_settings is not None and canonical,
+                               return_raw_keypoints=(entrance_settings is not None or scalar) and canonical,
                                return_raw_order=bool(geometry_weights) and canonical,
                                **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
-                             return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
+                             return_raw_keypoints=(epoch_hook is not None or scalar) and canonical,
                              return_raw_order=named_angle and canonical,
                              **ds_kw)
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
@@ -87,13 +89,16 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     has_height = hasattr(model, "height_head")
     midpoint_output = hasattr(model, "midpoint_head")
     near_range = cfg.get("near_depth_range")
+    scalar_near_range = cfg.get("entrance_near_range")
+    if scalar and (entrance_settings is not None or near_range is not None):
+        raise ValueError("Scalar entrance regression requires an entrance-only depth objective")
     if entrance_settings is not None and near_range is not None:
         raise ValueError("The entrance-only experiment uses uniformly weighted full-image depth")
     if near_range is not None:
         if cfg["depth_loss_name"] != "softdelta":
             raise ValueError("Near-range weighting requires SoftDeltaLoss")
         depth_fn = SoftDeltaLoss(near_range=near_range).to(device)
-    else:
+    elif not scalar:
         depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
@@ -115,9 +120,11 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     entrance_column = ["depth_entrance"] if entrance_settings is not None else []
     geometry_columns = [f"geometry_{key}" for key in geometry_weights]
     external_columns = ["external_light"] if external_signal is not None else []
+    val_keys = ([k for k in VAL_KEYS if k not in {"delta1", "AbsRel"}]
+                + ["entrance_2-5m_MAE_m", "entrance_2-5m_RMSE_m", "entrance_2-5m_P90_m"] if scalar else VAL_KEYS)
     if not start:
         log_w.writerow(["epoch", "loss_total", "depth", "obj", "bbox", "iou", "kpt", "light", "height",
-                        "lr", "det_active"] + entrance_column + [f"val_{k}" for k in VAL_KEYS] + ["sec"]
+                        "lr", "det_active"] + entrance_column + [f"val_{k}" for k in val_keys] + ["sec"]
                        + geometry_columns + external_columns)
 
     history = []
@@ -142,12 +149,17 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
             for k in batch:
                 if torch.is_tensor(batch[k]):
                     batch[k] = batch[k].to(device, non_blocking=True)
-            out = model(batch["image"])
-
-            if use_teacher:
-                l_depth, _, _ = depth_loss_teacher_only(depth_fn, out["depth"], batch)
+            if scalar:
+                fraction = max(0.0, min(1.0, (epoch + 1 - 5) / 15.0))
+                out = model(batch["image"], entrance_truth=raw_entrance_center(batch), entrance_fraction=fraction)
+                l_depth = distance_loss(out["entrance_distance"], batch, use_teacher=use_teacher,
+                                        near_range=scalar_near_range)
             else:
-                l_depth, _, _ = depth_loss_fn(depth_fn, out["depth"], batch, w_teacher=0.0)
+                out = model(batch["image"])
+                if use_teacher:
+                    l_depth, _, _ = depth_loss_teacher_only(depth_fn, out["depth"], batch)
+                else:
+                    l_depth, _, _ = depth_loss_fn(depth_fn, out["depth"], batch, w_teacher=0.0)
             loss = cfg["w_depth"] * l_depth
             agg["depth"] += float(l_depth.detach())
             if entrance_settings is not None:
@@ -199,13 +211,18 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
         row = {k: agg[k] / max(n, 1) for k in agg}
         val = evaluate_model(model, val_ds, device, num_workers=cfg["num_workers"],
                              include_test_metrics=epoch_hook is not None,
-                             final_breakdown=epoch_hook is not None, named_angle=named_angle)
+                             final_breakdown=epoch_hook is not None, named_angle=named_angle, common_entrance=scalar)
         sec = time.time() - t0
+        if scalar:
+            rmse = val["entrance_2-5m_RMSE_m"]
+            val_text = "--" if rmse is None else f"entrance 2-5m RMSE {rmse:.3f} m"
+        else:
+            val_text = f"d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
         print(f"ep {epoch:02d} | loss {row['total']:.3f} depth {row['depth']:.3f}"
               + (f" entrance {row['depth_entrance']:.3f}" if entrance_settings is not None else "")
               + (f" kpt {row['kpt']:.4f}" if use_det else "")
               + (f" iou {row['iou']:.3f}" if use_det and has_bbox else "")
-              + f" || val d1 {val['delta1']:.3f} AbsRel {val['AbsRel']:.3f}"
+              + f" || val {val_text}"
               + (f" IoU {val['mean_iou']:.3f}" if has_bbox else "")
               + (f" kpt_canon {val['kpt_px_canon']:.1f}px spread {val['kpt_spread']:.2f}" if not midpoint_output else "")
               + f" | {sec:.0f}s", flush=True)
@@ -213,7 +230,7 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
                         row["iou"] if has_bbox else None, row["kpt"], row["light"],
                         row["height"] if has_height else None, opt.param_groups[0]["lr"], int(use_det)]
                        + [row[key] for key in entrance_column]
-                       + [val.get(k) for k in VAL_KEYS] + [round(sec, 1)]
+                       + [val.get(k) for k in val_keys] + [round(sec, 1)]
                        + [row[key] for key in geometry_columns + external_columns])
         log_f.flush()
         if epoch_hook is not None:

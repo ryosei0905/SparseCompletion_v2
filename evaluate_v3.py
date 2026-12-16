@@ -25,6 +25,7 @@ from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn, IMG_SIZE
 from entrance_depth import EntranceDepthMetrics
+from entrance_distance import EntranceMetrics
 from model import MultiTaskNet
 from box_ops import cxcywh_to_xyxy, box_iou
 from evaluate import compute_depth_metrics, compute_depth_metrics_zoned, ZONES
@@ -120,7 +121,8 @@ def signal_metrics(light_cm, include_test_metrics=True):
 
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
-                   final_breakdown=False, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False):
+                   final_breakdown=False, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False,
+                   common_entrance=False):
     model.eval()
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False,
                     num_workers=num_workers, collate_fn=collate_fn)
@@ -139,6 +141,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     height_errors=[];object_cm=torch.zeros(4,dtype=torch.long)
     measure_angle = include_test_metrics and getattr(ds, 'kpt_order', None) == 'raw'
     entrance = EntranceDepthMetrics() if entrance_breakdown else None
+    scalar = getattr(model, "entrance_regression", False)
+    common_distance = EntranceMetrics() if common_entrance else None
     angle_sum, angle_count, invalid_predictions = 0., 0, 0
     nonshort_sum, nonshort_count = 0., 0
     bands = {label: [] for label, _, _ in ANGLE_LENGTH_BANDS} if angle_length_breakdown else {}
@@ -150,6 +154,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
             if torch.is_tensor(batch[k]):
                 batch[k] = batch[k].to(device)
         out = model(batch["image"])
+        if common_distance is not None:
+            common_distance.add(out, batch)
         B = batch["image"].shape[0]
         if "log_height" in out:
             height_errors.extend((out['log_height'].float().exp()-batch['height_cm']).abs().flatten().cpu().tolist())
@@ -157,7 +163,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         object_cm+=torch.tensor([(predicted&target).sum().item(),(predicted&~target).sum().item(),(~predicted&target).sum().item(),(~predicted&~target).sum().item()])
 
         # ---- depth vs GT sensor, per gambar ----
-        for b in range(B):
+        for b in range(0 if scalar else B):
             mask = batch["depth_mask"][b:b+1] > 0.5
             m = compute_depth_metrics(out["depth"][b:b+1], batch["depth"][b:b+1], mask)
             if m is not None:
@@ -226,10 +232,14 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
             ratio = _pairwise_mean(pr) / _pairwise_mean(gt).clamp(min=1e-6)
             spread_sum += ratio.sum().item(); spread_n += ratio.numel()
 
-    res = {k: dsum[k] / max(dn, 1) for k in DEPTH_KEYS}
-    for z in zlabels:
-        for k in ["RMSE", "delta1", "AbsRel"]:
-            res[f"{z}_{k}"] = zsum[z][k] / zn[z] if zn[z] else float("nan")
+    res = {}
+    if not scalar:
+        res.update({k: dsum[k] / max(dn, 1) for k in DEPTH_KEYS})
+        for z in zlabels:
+            for k in ["RMSE", "delta1", "AbsRel"]:
+                res[f"{z}_{k}"] = zsum[z][k] / zn[z] if zn[z] else float("nan")
+    if common_distance is not None:
+        res.update(common_distance.summary())
     if hasattr(model, "bbox_head"):
         res["mean_iou"] = iou_sum / max(iou_n, 1)
     res.update(signal_metrics(light_cm, include_test_metrics))
@@ -240,7 +250,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     if final_breakdown:
         res.update(point_angle_nonshort_mae_deg=nonshort_sum / nonshort_count if nonshort_count else None,
                    point_angle_nonshort_count=nonshort_count)
-        res["2-5m_image_count"] = zn["2-5m"]
+        if not scalar:
+            res["2-5m_image_count"] = zn["2-5m"]
     for label, values in bands.items():
         errors = torch.cat(values) if values else torch.empty(0)
         res[f"angle_{label}_count"] = errors.numel()
@@ -280,22 +291,26 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  model_options=None, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False):
+                  model_options=None, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False,
+                  common_entrance=False, checkpoint_name=None):
     if entrance_breakdown and split != "test":
         raise ValueError("Entrance diagnostics are restricted to the test split")
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    info = parse_v3_name(path)
+    info = parse_v3_name(checkpoint_name or path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
-                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
-                         return_raw_order=(entrance_breakdown or named_angle) and info["kpt_order"] == "canonical")
+                         return_raw_keypoints=(split == "test" or common_entrance) and info["kpt_order"] == "canonical",
+                         return_raw_order=(entrance_breakdown or named_angle or common_entrance)
+                         and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
                          max_objects=max_objects, **(model_options or {})).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
     res = evaluate_model(model, ds, device, num_workers=num_workers,
-                         include_test_metrics=split == "test", final_breakdown=final_breakdown,
+                         include_test_metrics=split == "test" or common_entrance, final_breakdown=final_breakdown,
                          entrance_breakdown=entrance_breakdown, angle_length_breakdown=angle_length_breakdown,
-                         named_angle=named_angle)
+                         named_angle=named_angle, common_entrance=common_entrance)
+    if common_entrance:
+        res["parameters"] = sum(p.numel() for p in model.parameters())
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 
