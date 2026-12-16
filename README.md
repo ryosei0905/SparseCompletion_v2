@@ -69,6 +69,12 @@ Evaluate three selected GT/raw checkpoints each for the shared winner and B0 wit
 
 Near-depth RMSE rose by 0.98–1.07 m with flipped input and by 0.40–0.44 m with two-pass averaging across all six checkpoints. Averaging slightly improved direct-angle MAE and ImVisible macro F1, while point-derived angle, near depth and in-house signal performance worsened. Original-input inference is preferable for the three tasks together.
 
+反転処理を照合するため、RGB・正解深度・有効画素マスク・bbox・4点をすべて反転し、反転座標のまま全1,074枚を再評価した。2構成×3 seedで、元座標に予測を戻した上表の結果と比べ、2〜5 m RMSEの最大差は0.000000004 m、2点角度MAEは0.0000022°だった。信号混同行列は一致し、bbox IoUも座標系間の最大差が0.000001未満だった。
+
+入口距離MAEは、連続座標を深度マップの整数画素に丸めて局所パッチを取るため、反転座標で丸め直すと対象数が227から225に変わり、最大0.104 mの差が出た。上表は全条件を元画像の座標系にそろえており、同じ227対象のセンサ深度と比較している。
+
+As a cross-check, we reflected RGB, ground-truth depth, validity masks, boxes and keypoints together and reran all 1,074 images per checkpoint. Across both models and all three seeds, near-depth RMSE differed by at most 0.000000004 m and point-angle MAE by at most 0.0000022°. Signal confusion matrices matched exactly. Mirroring bbox coordinates in either direction gave IoUs within 0.000001. Rounding the entrance to a raster location in the reflected frame changed patch membership and the number of eligible entrances from 227 to 225. The table uses original-frame patches and the same 227 targets for each mode.
+
 ## 実行方法 / Usage
 
 このブランチのチェックアウトで実行する。引数なしはGT/rawの4構成。保存済みの共通1位を照合して再利用するため、新規の上限は3構成×3 seed×100エポック。選択した条件で中断後に同じコマンドを実行すると続きから再開する。
