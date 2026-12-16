@@ -50,6 +50,25 @@ EfficientNet-B0と軽量デコーダーの組み合わせが、精度と軽さ�
 
 自前の信号macro F1は0.0010、ImVisibleは0.0048低下した一方、自前Greenの適合率・再現率・F1は上がった。MobileOne-S0への変更を含む2構成は、共通1位より2点角度MAEが大きく、自前とImVisibleの信号macro F1も低かった。軽量デコーダーの採否には、学習済みTFLiteでの精度・容量と実機速度を確認する。
 
+## 左右反転を使ったテスト / Horizontal-flip inference
+
+GT/rawの共通1位とB0＋軽量デコーダーについて、各3 seedの選定重みを用い、自前1,074枚とImVisible 1,044枚でPyTorch評価した。反転入力の深度・bbox・4点を元座標に戻し、4点は各ペアの左右順を復元する。倍角ベクトルはsin成分の符号を戻す。平均条件では、元座標の深度・位置、正規化した倍角ベクトル、信号のクラス確率を平均する。元画像の集計が保存済みの評価と一致することを照合した。
+
+Evaluate three selected GT/raw checkpoints each for the shared winner and B0 with the lightweight decoder, using PyTorch on 1,074 in-house and 1,044 ImVisible images. Map mirrored depth, boxes and keypoints back to the original coordinates, restore the left/right keypoint order, and reverse the sine component of the doubled-angle vector. The two-pass mode averages aligned depth and geometry, normalized angle vectors and signal probabilities. Original-image metrics reproduce the archived test.
+
+| 構成 / Model | 入力 / Inference | 2点角度MAE (°) ↓ | 直接角度MAE (°) ↓ | 2–5 m RMSE (m) ↓ | 推定入口距離MAE (m) ↓ | 自前信号macro F1 ↑ | ImVisible macro F1 ↑ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 共通1位 / Shared winner | 元画像 / Original | 8.110 | 6.473 | 0.733 | 0.925 | 0.9352 | 0.9247 |
+| 共通1位 / Shared winner | 反転のみ / Flip | 9.613 | 7.545 | 1.751 | 3.132 | 0.9249 | 0.9288 |
+| 共通1位 / Shared winner | 元と反転の平均 / Two-pass average | 9.437 | 6.325 | 1.149 | 2.003 | 0.9273 | 0.9337 |
+| B0＋軽量デコーダー / Lightweight decoder | 元画像 / Original | 8.295 | 6.334 | 0.690 | 0.932 | 0.9342 | 0.9200 |
+| B0＋軽量デコーダー / Lightweight decoder | 反転のみ / Flip | 10.719 | 7.670 | 1.713 | 3.001 | 0.9192 | 0.9261 |
+| B0＋軽量デコーダー / Lightweight decoder | 元と反転の平均 / Two-pass average | 10.053 | 6.299 | 1.107 | 1.907 | 0.9219 | 0.9303 |
+
+3 seed対×2構成すべてで、反転のみの2〜5 m RMSEが0.98〜1.07 m、平均条件でも0.40〜0.44 m悪化した。平均では直接角度とImVisible信号macro F1はわずかに改善したものの、2点角度・近距離深度・自前信号は悪化した。3タスクを同時に使う用途では元画像1回の推論が適している。
+
+Near-depth RMSE rose by 0.98–1.07 m with flipped input and by 0.40–0.44 m with two-pass averaging across all six checkpoints. Averaging slightly improved direct-angle MAE and ImVisible macro F1, while point-derived angle, near depth and in-house signal performance worsened. Original-input inference is preferable for the three tasks together.
+
 ## 実行方法 / Usage
 
 このブランチのチェックアウトで実行する。引数なしはGT/rawの4構成。保存済みの共通1位を照合して再利用するため、新規の上限は3構成×3 seed×100エポック。選択した条件で中断後に同じコマンドを実行すると続きから再開する。
