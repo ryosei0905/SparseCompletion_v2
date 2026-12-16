@@ -42,13 +42,86 @@ GT/rawで新規9試行が各100エポックに到達した。共通1位（`225dc
 | decoder | 94.16% | 87.30% | 90.53% |
 | encoder-decoder | 95.45% | 83.33% | 88.98% |
 
-既存の共通1位のTFLiteはFP32 21.79 MiB、FP16 10.96 MiB。新規構成の学習済みTFLite変換・評価と端末実測は未実施。初期化した `encoder-decoder` の変換確認はFP32 6.92 MiB、FP16 3.48 MiB。 [保存済みのTFLite評価一覧](https://github.com/ryosei0905/SparseCompletion_v2/blob/main/TFLITE_RESULTS.md)
+学習済みのB0＋従来・軽量デコーダーをFP32・FP16で変換・評価した。MobileOneの2構成は今後の変換対象。初期化した `encoder-decoder` の変換確認はFP32 6.92 MiB、FP16 3.48 MiB。 [保存済みのTFLite評価一覧](https://github.com/ryosei0905/SparseCompletion_v2/blob/main/TFLITE_RESULTS.md)
 
 ## 考察と採用判断
 
 EfficientNet-B0と軽量デコーダーの組み合わせが、精度と軽さを両立する候補。推論時パラメータは30.9%減り、2〜5 m RMSEは3 seedすべてで改善して平均4.31 cm低下した。直接角度MAEは0.139°改善した。2点角度MAEは平均0.185°増加し、seed 43で9.816°だった。推定入口位置での距離MAEは0.925 mから0.932 mで、画像全体の近距離RMSEほどの改善は得られなかった。
 
-自前の信号macro F1は0.0010、ImVisibleは0.0048低下した一方、自前Greenの適合率・再現率・F1は上がった。MobileOne-S0への変更を含む2構成は、共通1位より2点角度MAEが大きく、自前とImVisibleの信号macro F1も低かった。軽量デコーダーの採否には、学習済みTFLiteでの精度・容量と実機速度を確認する。
+自前の信号macro F1は0.0010、ImVisibleは0.0048低下した一方、自前Greenの適合率・再現率・F1は上がった。MobileOne-S0への変更を含む2構成は、共通1位より2点角度MAEが大きく、自前とImVisibleの信号macro F1も低かった。軽量デコーダーの採否に向け、学習済みTFLiteで精度・容量・PC推論時間を比較した。
+
+## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
+
+GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
+
+The shared Integrated V3/V4 winner and EfficientNet-B0 with the lightweight decoder were compared using the GT/raw checkpoints selected on validation for seeds 42, 43 and 44. Both TFLite formats were tested on 1,074 in-house images and 1,044 ImVisible images. F1 is macro-averaged.
+
+CPUはWindowsのAMD Ryzen 7 9700X、TFLite XNNPACK・4スレッド。横256×縦512の画像を1枚ずつ入力し、各ファイルの自前テストの先頭10枚を除いたTFLite呼び出し時間を計測した。表の中央値とP90は各seedの値を平均した。FP16は重みを半精度で格納し、入力と出力はFP32。
+
+CPU inference was measured on Windows with an AMD Ryzen 7 9700X and TFLite XNNPACK using four threads. One 256 × 512 image was passed per call. The first 10 in-house images per model were excluded. The reported median and P90 are means of the seed-level statistics. FP16 stores weights in half precision and keeps FP32 input and output.
+
+| 構成 / Configuration | 形式 / Format | 容量 (MiB) | CPU中央値 / Median (ms) | CPU P90 (ms) | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 自前 F1 | ImVisible F1 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B0＋従来デコーダー | FP32 | 21.79 | 25.92 | 26.47 | 8.110 | 6.473 | 0.7331 | 0.9352 | 0.9247 |
+| B0＋従来デコーダー | FP16 | 10.96 | 25.91 | 26.47 | 8.108 | 6.473 | 0.7334 | 0.9352 | 0.9244 |
+| B0＋軽量デコーダー | FP32 | 15.05 | 9.15 | 9.57 | 8.295 | 6.334 | 0.6900 | 0.9342 | 0.9200 |
+| B0＋軽量デコーダー | FP16 | 7.58 | 9.13 | 9.57 | 8.304 | 6.331 | 0.6901 | 0.9342 | 0.9200 |
+
+FP16同士では、軽量型で容量が30.9%、CPU推論中央値が64.8%減り、2〜5 m RMSEが4.33 cm改善した。2点角度MAEは0.196°増え、直接角度MAEは0.142°減った。近距離深度は3 seedすべてで改善した。2点角度はseed 42・44で改善し、43で大きく悪化した。入口の推定位置で読んだ深度MAEは0.9265 mから0.9332 mに増えた。自前GreenのF1は89.26%から90.53%に改善し、RedのF1は92.24%から90.70%に低下した。
+
+Between the FP16 models, the lightweight decoder reduced file size by 30.9%, median CPU time by 64.8% and 2–5 m RMSE by 4.33 cm. Two-point angle MAE increased by 0.196°, while direct angle MAE decreased by 0.142°. Near-depth RMSE improved for every seed. The two-point angle improved for seeds 42 and 44 and worsened substantially for seed 43. Depth MAE sampled at the predicted entrance went from 0.9265 m to 0.9332 m. In-house Green F1 rose from 89.26% to 90.53%, while Red F1 fell from 92.24% to 90.70%.
+
+軽量型のFP16はFP32からさらに49.6%小さくなり、このCPUでの速度差は0.02 msだった。変換確認の3画像では、軽量型FP16とPyTorchの画素単位の深度差が最大0.387 m、画像別P99の最大は0.100 mだった。端末での速度と距離案内の誤差は実機での測定が必要。
+
+Lightweight FP16 was 49.6% smaller than lightweight FP32, with a 0.02 ms difference on this CPU. Across the three export-check images, the largest per-pixel depth difference between lightweight FP16 and PyTorch was 0.387 m, and the largest image-level P99 was 0.100 m. Phone latency and distance guidance accuracy require on-device measurement.
+
+### 距離指標 / Depth metrics
+
+入口は予測した手前側の位置で深度マップを読み、正解の入口深度と比較した。 / Entrance error compares depth sampled at the predicted near-side position with the ground-truth entrance depth.
+
+| 構成 / Configuration | 形式 / Format | 全距離 RMSE (m) | 2–5 mの入口深度 MAE (m) |
+| --- | --- | ---: | ---: |
+| B0＋従来デコーダー | FP32 | 1.7205 | 0.9246 |
+| B0＋従来デコーダー | FP16 | 1.7205 | 0.9265 |
+| B0＋軽量デコーダー | FP32 | 1.6987 | 0.9316 |
+| B0＋軽量デコーダー | FP16 | 1.6986 | 0.9332 |
+
+### 信号のクラス別指標 / Per-class signal metrics
+
+適合率・再現率・F1の順。各seedで算出して平均。 / Precision, recall and F1, averaged across seeds in that order.
+
+| 構成 / Configuration | 形式 / Format | テスト / Test | No-Light (%) | Red (%) | Green (%) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| B0＋従来デコーダー | FP32 | 自前 / In-house | 98.54 / 99.58 / 99.06 | 96.85 / 88.07 / 92.24 | 92.50 / 86.51 / 89.26 |
+| B0＋従来デコーダー | FP32 | ImVisible | 90.22 / 92.14 / 91.16 | 92.91 / 89.48 / 91.16 | 95.12 / 95.09 / 95.09 |
+| B0＋従来デコーダー | FP16 | 自前 / In-house | 98.54 / 99.58 / 99.06 | 96.85 / 88.07 / 92.24 | 92.50 / 86.51 / 89.26 |
+| B0＋従来デコーダー | FP16 | ImVisible | 90.21 / 92.06 / 91.12 | 92.91 / 89.48 / 91.16 | 95.05 / 95.09 / 95.05 |
+| B0＋軽量デコーダー | FP32 | 自前 / In-house | 98.64 / 99.44 / 99.04 | 93.63 / 88.07 / 90.70 | 94.16 / 87.30 / 90.53 |
+| B0＋軽量デコーダー | FP32 | ImVisible | 89.67 / 90.95 / 90.30 | 92.15 / 89.62 / 90.86 | 94.75 / 94.91 / 94.83 |
+| B0＋軽量デコーダー | FP16 | 自前 / In-house | 98.64 / 99.44 / 99.04 | 93.63 / 88.07 / 90.70 | 94.16 / 87.30 / 90.53 |
+| B0＋軽量デコーダー | FP16 | ImVisible | 89.67 / 90.95 / 90.30 | 92.15 / 89.62 / 90.86 | 94.75 / 94.91 / 94.83 |
+
+<details>
+<summary>seed別の結果 / Per-seed results</summary>
+
+| 構成 / Configuration | 形式 / Format | Seed | 採用 epoch | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 自前 F1 | ImVisible F1 | CPU中央値 (ms) | CPU P90 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B0＋従来デコーダー | FP32 | 42 | 76 | 7.934 | 6.475 | 0.7171 | 0.9517 | 0.9196 | 25.89 | 26.44 |
+| B0＋従来デコーダー | FP32 | 43 | 76 | 8.173 | 6.284 | 0.7402 | 0.9249 | 0.9240 | 25.95 | 26.48 |
+| B0＋従来デコーダー | FP32 | 44 | 82 | 8.223 | 6.660 | 0.7422 | 0.9290 | 0.9306 | 25.94 | 26.48 |
+| B0＋従来デコーダー | FP16 | 42 | 76 | 7.941 | 6.475 | 0.7176 | 0.9517 | 0.9188 | 25.88 | 26.45 |
+| B0＋従来デコーダー | FP16 | 43 | 76 | 8.160 | 6.279 | 0.7403 | 0.9249 | 0.9240 | 25.91 | 26.46 |
+| B0＋従来デコーダー | FP16 | 44 | 82 | 8.222 | 6.666 | 0.7423 | 0.9290 | 0.9306 | 25.94 | 26.50 |
+| B0＋軽量デコーダー | FP32 | 42 | 76 | 7.480 | 6.595 | 0.7115 | 0.9285 | 0.9309 | 9.14 | 9.57 |
+| B0＋軽量デコーダー | FP32 | 43 | 57 | 9.816 | 6.637 | 0.6466 | 0.9274 | 0.9092 | 9.17 | 9.59 |
+| B0＋軽量デコーダー | FP32 | 44 | 87 | 7.590 | 5.769 | 0.7120 | 0.9468 | 0.9198 | 9.13 | 9.56 |
+| B0＋軽量デコーダー | FP16 | 42 | 76 | 7.480 | 6.592 | 0.7112 | 0.9285 | 0.9309 | 9.10 | 9.53 |
+| B0＋軽量デコーダー | FP16 | 43 | 57 | 9.844 | 6.637 | 0.6467 | 0.9274 | 0.9092 | 9.14 | 9.58 |
+| B0＋軽量デコーダー | FP16 | 44 | 87 | 7.588 | 5.765 | 0.7123 | 0.9468 | 0.9198 | 9.15 | 9.61 |
+
+</details>
+
+[変換済み軽量モデル / Lightweight TFLite downloads](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/2026-12-15-integrated-mobile-comparison-v1)
 
 ## 左右反転を使ったテスト / Horizontal-flip inference
 
@@ -119,8 +192,8 @@ Train the four architectures in the table above with the shared winner’s proto
 
 ## Results
 
-The nine new GT/raw trials completed 100 epochs each. The tables above report three-seed PyTorch test means on 1,074 in-house images and 1,044 ImVisible images. Checksums of all 12 selected checkpoints matched the validation records. TFLite conversion and evaluation of the new trained models and phone measurements are pending. The initialized model with both replacements exported successfully (6.92 MiB FP32 and 3.48 MiB FP16).
+The nine new GT/raw trials completed 100 epochs each. The tables above report three-seed PyTorch test means on 1,074 in-house images and 1,044 ImVisible images. Checksums of all 12 selected checkpoints matched the validation records. Trained B0 models with standard and lightweight decoders were exported and evaluated in both TFLite formats. Trained MobileOne exports and phone measurements are pending. The initialized model with both replacements exported successfully (6.92 MiB FP32 and 3.48 MiB FP16).
 
 ## Interpretation
 
-EfficientNet-B0 with the lightweight decoder is the leading size–accuracy candidate. It uses 30.9% fewer inference parameters and improves 2–5 m RMSE in all three paired seeds (4.31 cm on average). Direct angle MAE improves by 0.139°, while two-point angle MAE increases by 0.185° on average. Predicted entrance MAE stays near 0.93 m. In-house and ImVisible macro F1 decline by 0.0010 and 0.0048 respectively, while in-house Green precision and recall rise. Both MobileOne variants have higher two-point angle MAE and lower signal macro F1 than the shared winner. The deployment decision requires trained TFLite accuracy, size, and measured latency on the target phone.
+EfficientNet-B0 with the lightweight decoder is the leading size–accuracy candidate. It uses 30.9% fewer inference parameters and improves 2–5 m RMSE in all three paired seeds (4.31 cm on average). Direct angle MAE improves by 0.139°, while two-point angle MAE increases by 0.185° on average. Predicted entrance MAE stays near 0.93 m. In-house and ImVisible macro F1 decline by 0.0010 and 0.0048 respectively, while in-house Green precision and recall rise. Both MobileOne variants have higher two-point angle MAE and lower signal macro F1 than the shared winner. The trained TFLite results above characterize accuracy, file size and PC latency. Deployment also requires latency measurements on the target phone.
