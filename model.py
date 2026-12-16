@@ -107,17 +107,21 @@ class LightweightUpBlock(nn.Module):
 # main model
 # ------------------------------------------------------------
 class MultiTaskNet(nn.Module):
+    DENSE_PREFIXES = ("up1.", "up2.", "up3.", "up4.", "depth_head.")
+
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
                     min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
                     depth_decoder="standard", direct_angle=False, midpoint_output=False, keypoint_grid=False,
-                    entrance_regression=False,
+                    entrance_regression=False, entrance_aux_dense=False,
                     ):
         super().__init__()
         if depth_decoder not in ("standard", "lightweight"):
             raise ValueError(f"Unknown depth decoder: {depth_decoder}")
         if entrance_regression and (midpoint_output or n_keypoints != 4):
             raise ValueError("Entrance regression requires four named keypoints")
+        if entrance_aux_dense and not entrance_regression:
+            raise ValueError("Training-only dense supervision requires entrance regression")
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
         self.enc_chs = enc_chs
         self.n_keypoints = n_keypoints
@@ -125,6 +129,7 @@ class MultiTaskNet(nn.Module):
         self.min_depth = min_depth
         self.max_depth = max_depth
         self.entrance_regression = entrance_regression
+        self.entrance_aux_dense = entrance_aux_dense
 
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
         d1, d2, d3, d4 = decoder_ch
@@ -150,7 +155,7 @@ class MultiTaskNet(nn.Module):
             del self.height_head
         if not predict_bbox:
             del self.bbox_head
-        if depth_decoder == "lightweight" and not entrance_regression:
+        if depth_decoder == "lightweight" and (not entrance_regression or entrance_aux_dense):
             # Draw the common initial weights exactly as in the archived control.
             with torch.random.fork_rng(devices=[]):
                 for stage, channels in enumerate(stages, start=1):
@@ -177,16 +182,35 @@ class MultiTaskNet(nn.Module):
                 )
             nn.init.zeros_(self.spatial_kpt[-1].weight)
         if entrance_regression:
-            del self.up1, self.up2, self.up3, self.up4, self.depth_head
+            if not entrance_aux_dense:
+                del self.up1, self.up2, self.up3, self.up4, self.depth_head
             with torch.random.fork_rng(devices=[]):
                 self.entrance_head = nn.Sequential(nn.Linear(c3 + c5 + 2, 64), nn.LeakyReLU(), nn.Linear(64, 1))
+
+    def inference_state_dict(self):
+        values = self.state_dict()
+        return {k: v for k, v in values.items() if not k.startswith(self.DENSE_PREFIXES)} if self.entrance_aux_dense else values
+
+    def inference_parameter_count(self):
+        return sum(p.numel() for name, p in self.named_parameters()
+                   if not self.entrance_aux_dense or not name.startswith(self.DENSE_PREFIXES))
+
+    def decode_depth(self, features, size):
+        f1, f2, f3, f4, f5 = features
+        d = self.up1(f5, f4)
+        d = self.up2(d, f3)
+        d = self.up3(d, f2)
+        d = self.up4(d, f1)
+        depth = F.interpolate(self.depth_head(d), size=size, mode="bilinear", align_corners=False)
+        return F.softplus(depth).clamp(min=self.min_depth, max=self.max_depth)
 
     def forward_light(self, x):
         """Run the shared encoder and signal head for signal-only supervision."""
         f5 = self.encoder(x)[-1]
         return self.light_head(self.head_feat(self.gap(f5).flatten(1)))
 
-    def forward(self, x, height_cm=None, use_geometry=False, *, entrance_truth=None, entrance_fraction=1.0):
+    def forward(self, x, height_cm=None, use_geometry=False, *, entrance_truth=None, entrance_fraction=1.0,
+                return_aux_depth=False):
         H, W = x.shape[-2:]
         feats = self.encoder(x)                # list 5 feature multi-skala
         f1, f2, f3, f4, f5 = feats[-5], feats[-4], feats[-3], feats[-2], feats[-1]
@@ -194,13 +218,9 @@ class MultiTaskNet(nn.Module):
         # ----- depth decoder -----
         out = {}
         if not self.entrance_regression:
-            d = self.up1(f5, f4)
-            d = self.up2(d, f3)
-            d = self.up3(d, f2)
-            d = self.up4(d, f1)
-            depth = self.depth_head(d)
-            depth = F.interpolate(depth, size=(H, W), mode="bilinear", align_corners=False)
-            out["depth"] = F.softplus(depth).clamp(min=self.min_depth, max=self.max_depth)
+            out["depth"] = self.decode_depth((f1, f2, f3, f4, f5), (H, W))
+        elif self.training and self.entrance_aux_dense and return_aux_depth:
+            out["aux_depth"] = self.decode_depth((f1, f2, f3, f4, f5), (H, W))
 
         # ----- global head -----
         global_features = self.gap(f5).flatten(1)

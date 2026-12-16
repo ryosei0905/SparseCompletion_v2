@@ -90,6 +90,11 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     midpoint_output = hasattr(model, "midpoint_head")
     near_range = cfg.get("near_depth_range")
     scalar_near_range = cfg.get("entrance_near_range")
+    aux_weight = cfg.get("entrance_aux_dense_weight")
+    if model.entrance_aux_dense != (aux_weight is not None) or (aux_weight is not None and aux_weight <= 0):
+        raise ValueError("A training-only dense decoder requires a positive auxiliary loss weight")
+    if aux_weight is not None:
+        aux_depth_fn = SoftDeltaLoss(near_range=scalar_near_range).to(device)
     if scalar and (entrance_settings is not None or near_range is not None):
         raise ValueError("Scalar entrance regression requires an entrance-only depth objective")
     if entrance_settings is not None and near_range is not None:
@@ -118,6 +123,8 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     log_f = open(log_dir/f'{name}.csv', "a" if start else "w", newline="",encoding='utf-8')
     log_w = csv.writer(log_f)
     entrance_column = ["depth_entrance"] if entrance_settings is not None else []
+    if aux_weight is not None:
+        entrance_column.append("depth_aux_dense")
     geometry_columns = [f"geometry_{key}" for key in geometry_weights]
     external_columns = ["external_light"] if external_signal is not None else []
     val_keys = ([k for k in VAL_KEYS if k not in {"delta1", "AbsRel"}]
@@ -142,8 +149,7 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
         extra_batches = external_signal.batches(epoch) if external_signal is not None and epoch >= external_start else None
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
         agg.update(dict.fromkeys(geometry_columns + external_columns, 0.0))
-        if entrance_settings is not None:
-            agg["depth_entrance"] = 0.0
+        agg.update(dict.fromkeys(entrance_column, 0.0))
         n = 0
         for batch in dl:
             for k in batch:
@@ -151,7 +157,8 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
                     batch[k] = batch[k].to(device, non_blocking=True)
             if scalar:
                 fraction = max(0.0, min(1.0, (epoch + 1 - 5) / 15.0))
-                out = model(batch["image"], entrance_truth=raw_entrance_center(batch), entrance_fraction=fraction)
+                out = model(batch["image"], entrance_truth=raw_entrance_center(batch), entrance_fraction=fraction,
+                            return_aux_depth=aux_weight is not None)
                 l_depth = distance_loss(out["entrance_distance"], batch, use_teacher=use_teacher,
                                         near_range=scalar_near_range)
             else:
@@ -162,6 +169,13 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
                     l_depth, _, _ = depth_loss_fn(depth_fn, out["depth"], batch, w_teacher=0.0)
             loss = cfg["w_depth"] * l_depth
             agg["depth"] += float(l_depth.detach())
+            if aux_weight is not None:
+                if use_teacher:
+                    aux_depth, _, _ = depth_loss_teacher_only(aux_depth_fn, out["aux_depth"], batch)
+                else:
+                    aux_depth, _, _ = depth_loss_fn(aux_depth_fn, out["aux_depth"], batch, w_teacher=0.0)
+                loss = loss + aux_weight * aux_depth
+                agg["depth_aux_dense"] += float(aux_depth.detach())
             if entrance_settings is not None:
                 local_depth = entrance_depth_loss(
                     out["depth"], batch, use_teacher=use_teacher,

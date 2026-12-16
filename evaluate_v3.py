@@ -310,7 +310,7 @@ def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations
                          entrance_breakdown=entrance_breakdown, angle_length_breakdown=angle_length_breakdown,
                          named_angle=named_angle, common_entrance=common_entrance)
     if common_entrance:
-        res["parameters"] = sum(p.numel() for p in model.parameters())
+        res["parameters"] = model.inference_parameter_count()
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 

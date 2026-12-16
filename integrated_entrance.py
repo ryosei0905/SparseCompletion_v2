@@ -17,17 +17,22 @@ import final_baseline as baseline
 import integration_grid as grid
 from integrated_multitask import evaluate_external
 from integrated_multitask_v2 import Archive, read_archive
+from model import MultiTaskNet
 from signal_imvisible import ExternalSignalTraining, external_inputs
 
 
-EXPERIMENT = "integrated_depth_entrance_regression_v1"
+SCALAR_EXPERIMENT = "integrated_depth_entrance_regression_v1"
+EXPERIMENT = "depth_entrance_dense_supervision_v1"
 DENSE = replace(grid.rank_configurations("total", (1,))[0], decoder="lightweight")
-SETTINGS = DENSE.settings()
-OPTIONS = {key: value for key, value in SETTINGS["model_options"].items() if key != "depth_decoder"}
-SETTINGS.update(model_options={**OPTIONS, "entrance_regression": True},
-                entrance_near_range=SETTINGS["near_depth_range"], near_depth_range=None)
-LABEL = "integrated-regression"
-CONTROL_KEYS = ("main-only", "standalone-regression", "integrated-dense")
+SCALAR_SETTINGS = DENSE.settings()
+OPTIONS = {key: value for key, value in SCALAR_SETTINGS["model_options"].items() if key != "depth_decoder"}
+SCALAR_SETTINGS.update(model_options={**OPTIONS, "entrance_regression": True},
+                       entrance_near_range=SCALAR_SETTINGS["near_depth_range"], near_depth_range=None)
+SETTINGS = dict(SCALAR_SETTINGS, model_options={**SCALAR_SETTINGS["model_options"], "entrance_aux_dense": True,
+                                               "depth_decoder": "lightweight"},
+                entrance_aux_dense_weight=0.05)
+LABEL = "regression-with-dense-supervision"
+CONTROL_KEYS = ("main-only", "integrated-regression", "standalone-regression", "integrated-dense")
 REPORT_KEYS = (
     *(key for key in COMPARISON_METRICS if "RMSE" not in key),
     "parameters", "direct_angle_mae_deg", "mean_iou",
@@ -51,6 +56,18 @@ def discover_controls(local, output, identity):
     }
     protocol = output / "protocol.json"
     wanted = baseline.read_json(protocol)["controls"] if protocol.is_file() else CONTROL_KEYS
+    scalar = local / SCALAR_EXPERIMENT / slug
+    if "integrated-regression" in wanted and (scalar / "test_summary.json").is_file():
+        manifest = scalar / "final_dataset.csv"
+        saved = baseline.read_json(scalar / "protocol.json")
+        lock = baseline.read_json(scalar / "selection_lock.json")
+        matched = {**identity, **SCALAR_SETTINGS, "combination": dict(DENSE.record(), decoder="entrance-regression")}
+        if (any(saved.get(key) != value for key, value in matched.items())
+                or baseline.digest(manifest) != identity["effective_csv_sha256"]):
+            raise ValueError("Integrated scalar control differs from the matched training protocol")
+        controls["integrated-regression"] = Archive(
+            scalar, manifest, SCALAR_SETTINGS["model_options"],
+            baseline.checked_test_results(scalar, condition, lock), lock)
     standalone = local / "entrance_distance_regression_v1" / slug
     if "standalone-regression" in wanted and (standalone / "test_summary.json").is_file():
         opts = {**VARIANTS["main-only"], "entrance_regression": True}
@@ -157,6 +174,30 @@ def report(output, condition, rows):
                         test_images=baseline.SPLIT_SIZES["test"], delta="integrated_minus_control", comparisons=summary))
 
 
+def save_inference_weights(output, lock):
+    """Save a checkpoint that loads into the original scalar inference model."""
+    manifest = output / "inference_weights.json"
+    if manifest.is_file():
+        saved = baseline.read_json(manifest)
+        if all(seed in saved["weights"] and saved["weights"][seed]["training_sha256"] == entry["sha256"]
+               and (output / saved["weights"][seed]["weights"]).is_file()
+               and baseline.digest(output / saved["weights"][seed]["weights"]) == saved["weights"][seed]["sha256"]
+               for seed, entry in lock["selected"].items()):
+            return
+    opts = SCALAR_SETTINGS["model_options"]
+    model = MultiTaskNet(encoder_name=DENSE.encoder, pretrained=False, **SETTINGS["model_options"])
+    weights = {}
+    for seed, entry in lock["selected"].items():
+        source = output / entry["evaluation_weights"]
+        model.load_state_dict(torch.load(source, map_location="cpu", weights_only=True))
+        target = source.with_name(source.stem.removesuffix("_last") + "_inference.pt")
+        baseline.save(target, model.inference_state_dict())
+        weights[seed] = dict(epoch=entry["epoch"], weights=str(target.relative_to(output)),
+                             sha256=baseline.digest(target), training_sha256=entry["sha256"])
+    baseline.write_json(manifest, dict(encoder=DENSE.encoder, model_options=opts, weights=weights,
+                                       parameters=model.inference_parameter_count()))
+
+
 def finalize(output, controls, paths, pools, validation, runs, csv_path, coco, condition, test_images):
     reference = {key: mean(next(row[key] for row in rows if row["epoch"] == baseline.EPOCHS)
                            for rows in validation["main-only"].values()) for key in METRICS}
@@ -193,6 +234,7 @@ def finalize(output, controls, paths, pools, validation, runs, csv_path, coco, c
     if lock_path.is_file() and baseline.read_json(lock_path) != lock:
         raise ValueError("The validation selection differs from the locked selection")
     baseline.write_json(lock_path, lock)
+    save_inference_weights(output, lock)
     results = {}
     for label, selections in picked.items():
         folder = output if label == LABEL else output / label
@@ -238,7 +280,7 @@ def run(local, rows, coco, dataset, condition, reference_hash, teacher_hash, ext
     output.mkdir(parents=True, exist_ok=True)
     train_images, test_images, _ = external
     with FileLock(str(output / "run.lock"), timeout=0):
-        combination = dict(DENSE.record(), decoder="entrance-regression")
+        combination = dict(DENSE.record(), decoder="entrance-regression-dense-supervision")
         protocol = {**grid.schema_settings(identity), **SETTINGS, "combination": combination,
                     "controls": list(controls), "control_checkpoint_sha256": hashes, "eligible_epochs_by_seed": pools,
                     "entrance_radius": RADIUS, "entrance_minimum_pixels": MIN_PIXELS}
@@ -246,7 +288,9 @@ def run(local, rows, coco, dataset, condition, reference_hash, teacher_hash, ext
                                         "integration_grid.py", "geometry_supervision.py", "signal_imvisible.py",
                                         "entrance_distance.py", "augmentation.py"), **protocol)
         if (output / "comparison.csv").is_file() and (output / "comparison.json").is_file():
-            baseline.checked_test_results(output, condition, baseline.read_json(output / "selection_lock.json"))
+            lock = baseline.read_json(output / "selection_lock.json")
+            baseline.checked_test_results(output, condition, lock)
+            save_inference_weights(output, lock)
             print(f"Completed comparison: {output / 'comparison.csv'}", flush=True)
             return
         val = control_validation(output, controls, paths, csv_path, coco, condition)
