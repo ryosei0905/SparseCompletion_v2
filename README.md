@@ -19,6 +19,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [移入元の基準学習 / Imported baseline](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-import-godofinvoker44-main#学習手順--how-to-train) | `START_FINAL_BASELINE.cmd` |
 | [bbox・高さの補助タスク比較 / Auxiliary-task ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1#学習手順--how-to-train) | `START_AUX_ABLATION.cmd` |
 | [学習時のデータ拡張 / Training augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1#学習手順--how-to-train) | `START_AUGMENTATION.cmd` |
+| [元画像と左右反転の併用 / Paired horizontal-flip augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/augmentation-v2#実行--usage) | `START_AUGMENTATION.cmd` |
 | [ImVisible信号識別 v1 / ImVisible signal V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
 | [ImVisible信号識別 v2 / ImVisible signal V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
 | [4点＋補助損失 / Four points with auxiliary losses](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#学習手順--how-to-train) | `START_ANGLE_FOUR_POINT.cmd` |
@@ -149,6 +150,7 @@ The table contains three-seed GT/raw means on the 1,074-image final test set. Ot
 
 | 実験 / Experiment | 構成 / Profile | 2点角度 MAE (°) | 直接角度 MAE (°) | 2–5 m RMSE (m) | 信号 macro F1 |
 | --- | --- | ---: | ---: | ---: | ---: |
+| [元画像と左右反転の併用 / Paired horizontal-flip augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/augmentation-v2#結果--results) | paired-full | 15.919 | — | 0.7736 | 0.8972 |
 | [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | angle | 13.082 | — | 0.7302 | 0.8923 |
 | [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | midpoint | 14.371 | — | 0.7180 | 0.8955 |
 | [4点の補助損失 V1 / Four-point losses V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v1#結果) | midpoint-angle | 12.840 | — | 0.7571 | 0.8996 |
@@ -192,6 +194,10 @@ The table contains three-seed GT/raw means on the 1,074-image final test set. Ot
 Signal V3 completed GT/raw evaluation. Against V2, in-house Green precision improved from 89.74% to 93.86% while recall changed from 83.33% to 82.54%. ImVisible macro F1 remained near 0.901 and Red recall declined from 88.66% to 85.25%. Near-range depth and point-angle MAE were essentially unchanged on average. The existing integration candidate retains the V2 separate pass.
 
 ### 考察 / Interpretation
+
+画像拡張V2のGT/rawでは、元画像と左右反転を併用し明るさ・コントラストを調整した `paired-full` を、同じ `main-only` と比較した。2点角度MAEは13.534°から15.919°、全距離RMSEは2.7648 mから2.9342 m、2〜5 m RMSEは0.7453 mから0.7736 m、信号macro F1は0.9057から0.8972に変化した。角度と全距離RMSEは3 seedすべてで悪化した。結果には1エポックの更新回数が116回から233回に増えた影響も含まれる。
+
+Paired augmentation V2 compared `paired-full` against the matched GT/raw `main-only` control. Two-point angle MAE rose from 13.534° to 15.919°, overall depth RMSE from 2.7648 m to 2.9342 m, and 2–5 m RMSE from 0.7453 m to 0.7736 m. Signal macro F1 fell from 0.9057 to 0.8972. Angle and overall depth worsened in all three paired seeds. The comparison also changes the update count from 116 to 233 per epoch.
 
 共通1位を対照にしたエンコーダー・デコーダー比較では、EfficientNet-B0と軽量デコーダーの構成で推論パラメータが30.9%減り、2〜5 m RMSEが0.7331 mから0.6900 mに改善した。2点角度MAEは8.110°から8.295°、自前信号macro F1は0.9352から0.9342、ImVisible macro F1は0.9247から0.9200。GT/raw・各3 seedのPyTorch評価。新規構成の学習済みTFLite評価は未実施。
 
