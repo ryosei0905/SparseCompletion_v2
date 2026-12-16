@@ -207,6 +207,10 @@ GT/rawの近距離重み付けは、元のmain-onlyに対し2～5 m RMSEを0.745
 
 For GT/raw, near-range weighting improved 2–5 m RMSE from 0.7453 m to 0.6947 m against the original main-only control. Changing only the depth mask improved the angle MAE from 13.534° to 10.081° and macro F1 from 0.9057 to 0.9389. Compare corrected-mask integrated runs against the corrected-mask control.
 
+統合モデルの左右反転テストでは、B0＋軽量デコーダーの2〜5 m RMSEが元画像0.690 m、反転のみ1.713 m、元と反転の予測平均1.107 mだった。共通1位も同じ傾向で、平均による近距離深度の悪化は両構成・全seedで確認した。 [左右反転テストの全成績](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#左右反転を使ったテスト--horizontal-flip-inference)
+
+For B0 with the lightweight decoder, near-depth RMSE was 0.690 m on original inputs, 1.713 m on flipped inputs, and 1.107 m for the average of aligned predictions. The shared winner showed the same pattern. Averaging increased near-depth RMSE for every seed of both configurations.
+
 ## TFLite変換 / TFLite export
 
 統合実験の[変換済みモデル66本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各33本です。
