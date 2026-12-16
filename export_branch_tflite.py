@@ -23,7 +23,7 @@ EXPERIMENTS = {
     "2026-12-01-import-godofinvoker44-main": ("final_baseline_gt_raw_100_fp32", "final_import_grid_100_fp32"),
     "2026-12-01-auxiliary-task-ablation-v1": ("auxiliary_task_ablation_v1",),
     "2026-12-04-augmentation-v1": ("augmentation_v1",),
-    "augmentation-v2": ("augmentation_v2",),
+    "2026-12-16-augmentation-v2": ("augmentation_v2",),
     "2026-12-04-signal-imvisible-v1": ("signal_imvisible_v1",),
     "2026-12-05-signal-imvisible-v2": ("signal_imvisible_v2",),
     "2026-12-05-angle-four-point-v2-bbox-height": ("angle_four_point_v1",),
