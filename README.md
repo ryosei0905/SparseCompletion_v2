@@ -28,11 +28,58 @@
 
 ## 結果
 
-4条件で保存済み対照とデータの照合に成功した。実データの短いCUDAスモークで4条件のモデル更新と入口距離の共通評価を確認し、GT/rawの小規模スモークでは検証選定からテスト比較表の出力まで検証した。パラメータ数は対照5,704,228、回帰版3,710,884（34.9%減）。本学習のテスト結果とTFLiteでの容量・推論時間は実測待ち。
+**GT/rawのseed 42・43・44が各100エポックを完了。** 自前テストは1,074枚。入口距離は同じ645箇所、うち2〜5 mは222箇所を両モデル・全seedで評価した。検証で選ばれたエポックは、seed順に対照72・100・100、回帰版100・100・79。採用重みと対応するエポックのSHA-256を確認した。
+
+| 指標 / Metric（3 seed平均 / Mean） | main-only | 直接回帰 / Direct |
+| --- | ---: | ---: |
+| 入口距離 MAE・全距離 (m) | 2.276 | 1.680 |
+| 入口距離 RMSE・全距離 (m) | 3.845 | 2.617 |
+| 入口距離 P90・全距離 (m) | 6.022 | 4.325 |
+| 入口距離 MAE・2〜5 m (m) | 1.284 | 1.386 |
+| 入口距離 RMSE・2〜5 m (m) | 2.115 | 2.241 |
+| 入口距離 P90・2〜5 m (m) | 3.342 | 3.714 |
+| 2中点角度 MAE (°) | 13.243 | 9.318 |
+| 正解中心線32 px以上の角度 MAE (°) | 11.692 | 7.516 |
+| 4点座標誤差 (px) | 46.48 | 31.95 |
+| 横断歩道の有無 F1 | 0.9062 | 0.9271 |
+| 信号 accuracy | 0.9730 | 0.9773 |
+| 信号 macro F1 | 0.8977 | 0.9190 |
+| パラメータ数 / Parameters | 5,704,228 | 3,710,884 |
+
+| 信号クラス / Signal class（枚数 / Support） | main-only Precision / Recall / F1 | 直接回帰 / Direct Precision / Recall / F1 |
+| --- | ---: | ---: |
+| No-Light（951） | 97.83 / 99.47 / 98.64% | 98.07 / 99.58 / 98.82% |
+| Red（81） | 92.72 / 82.72 / 87.42% | 94.48 / 84.77 / 89.32% |
+| Green（42） | 92.48 / 76.19 / 83.26% | 95.46 / 80.95 / 87.56% |
+
+| seed | 2〜5 m入口MAE (m) main-only → Direct | 2〜5 m入口P90 (m) main-only → Direct | 2中点角度MAE (°) main-only → Direct | 信号macro F1 main-only → Direct |
+| --- | ---: | ---: | ---: | ---: |
+| 42 | 1.335 → 1.318 | 3.527 → 3.387 | 12.607 → 9.010 | 0.9039 → 0.9163 |
+| 43 | 1.339 → 1.472 | 3.530 → 4.247 | 13.412 → 9.639 | 0.8839 → 0.9136 |
+| 44 | 1.177 → 1.369 | 2.969 → 3.509 | 13.712 → 9.305 | 0.9055 → 0.9271 |
+
+採用重みで再推論し、距離帯別に入口MAEを集計した。
+
+| 正解距離帯 / Target distance (m) | 入口数 / Count | main-only MAE (m) | 直接回帰 / Direct MAE (m) |
+| --- | ---: | ---: | ---: |
+| 0.5以上2未満 | 7 | 2.725 | 4.781 |
+| 2以上3未満 | 40 | 2.321 | 2.790 |
+| 3以上4未満 | 83 | 1.099 | 1.318 |
+| 4以上5未満 | 99 | 1.020 | 0.875 |
+| 5以上10未満 | 268 | 1.725 | 1.126 |
+| 10以上20未満 | 148 | 4.741 | 2.978 |
+
+他の3教師条件は本学習待ち。TFLite変換後の容量・推論時間と、実機での対象選択は未評価。
 
 ## 考察
 
-入口距離を1つ直接出すことで、距離マップの生成を省ける。回帰精度を評価するときは入口のMAE・P90と件数を併記し、角度と信号識別の変化も確認する。画像全体の深度RMSEは保存済みの対照を参照できる。回帰版の画素単位深度は評価対象外。
+入口の全距離MAE・2中点角度MAE・信号macro F1は3 seedすべてで改善し、パラメータは34.9%減った。全距離の距離改善は主に5〜20 mから来ている。主評価帯の2〜5 mではMAEが10.2 cm、P90が37.2 cm増え、3 seed中2つで悪化した。
+
+2〜5 mの符号付き平均誤差（予測−正解）は+0.518 mから+1.102 mに増えた。2〜5 mの入口を5 m以上と答えた割合は24.8%から37.4%。特徴を読む位置を正解入口に固定する診断でも、2〜5 mのMAEは対照0.707 m、直接回帰1.233 mだった。入口位置のずれに加え、回帰自体に近い距離を遠めに出す傾向がある。
+
+回帰の訓練対象2,253箇所の内訳は、距離が0.5〜2 mで13、2〜3 mで89、3〜4 mで296、4〜5 mで335、5〜10 mで855、10〜20 mで665。5 m以上が67.5%、2〜3 mは4.0%で、等重みの損失では近距離の入口が少ない。この頻度差は過大推定の仮説の一つ。
+
+検証で選ばれた重みの2〜5 m入口RMSEは平均1.892 mから1.811 mに改善し、テストでは2.115 mから2.241 mに悪化した。2〜5 mの距離案内への採用は保留し、距離損失の近距離重み付けを試すなら同じ回帰版を対照にして評価する。画像全体の深度RMSEは深度マップを出す対照の指標。
 
 ## Purpose
 
@@ -46,8 +93,12 @@ Use the same data split, optimiser, 100 epochs, FP32, batch size 32 and seeds 42
 
 ## Results
 
-The four saved control protocols were verified. CUDA smoke checks with real samples covered updates and common entrance targets in all four training conditions. A small GT/raw run verified validation checkpoint selection and paired test reporting. Parameter count decreased from 5,704,228 to 3,710,884 (34.9%). Full training, held-out results, TFLite file size and runtime are pending.
+GT/raw completed 100 epochs for seeds 42, 43 and 44. The 1,074-image held-out split provided 645 shared entrance targets, including 222 at 2–5 m. The tables give the matched three-seed and per-seed results, including per-class signal scores. Parameters decreased from 5,704,228 to 3,710,884 (34.9%). Other training conditions and on-device evaluation are pending.
 
 ## Interpretation
 
-The scalar output targets the app's entrance-distance use case. Compare entrance error and coverage against the dense model, alongside angle and class-wise signal metrics. Dense depth-map metrics remain applicable to the main-only control.
+Across all three seeds, direct regression improved all-range entrance MAE, two-midpoint angle MAE and signal macro F1. Most of the distance improvements occurred at 5–20 m. At 2–5 m, MAE rose by 0.102 m and P90 by 0.372 m, with regressions in two seeds. The mean signed error grew from +0.518 to +1.102 m. With the ground-truth position supplied for the distance readout, near-range MAE was 0.707 m for main-only and 1.233 m for direct regression, indicating that localization alone cannot account for the near-range error.
+
+Of the 2,253 supervised training entrances, 67.5% were at least 5 m away and 4.0% were at 2–3 m. The uniform-loss training distribution offers one hypothesis for the near-range overestimation.
+
+For the selected checkpoints, validation entrance RMSE at 2–5 m decreased from 1.892 to 1.811 m, whereas held-out entrance RMSE increased. The lightweight scalar model is a candidate for further comparison, with 2–5 m accuracy a priority in selection.
