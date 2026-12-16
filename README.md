@@ -35,6 +35,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_NEAR_RANGE.cmd |
 | [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_ENTRANCE.cmd |
 | [入口距離の直接回帰 / Direct entrance-distance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-depth-entrance-distance-regression-v1#学習手順--usage) | `START_ENTRANCE_REGRESSION.cmd` |
+| [入口距離を直接回帰する統合モデル / Integrated entrance-distance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-integrated-depth-entrance-regression-v1#学習手順--usage) | `START_INTEGRATED_ENTRANCE.cmd` |
 | [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_LIGHTWEIGHT.cmd |
 | [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ENCODER_COMPARISON.cmd |
 | [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_PIPELINE_SCHEDULE.cmd |
@@ -145,6 +146,10 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
 
 ## 追加実験の評価結果 / Additional experiment results
+
+入口距離を直接回帰する統合版のGT/rawは3 seedで完了。共通の検証選定・自前テスト1,074枚で、2〜5 mの222入口のMAEは単独回帰1.386 m、統合直接回帰1.255 m、統合深度マップ0.918 m。P90は順に3.714、3.338、1.906 m。統合深度マップからパラメータは394.8万→371.7万（5.8%減）、2中点角度MAEは8.934→8.342°、自前信号macro F1は0.9289→0.9274、ImVisibleは0.9201→0.9185。近距離誤差を優先する候補は統合深度マップ。 [3対照との揃えた比較](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-integrated-depth-entrance-regression-v1#結果)
+
+Integrated entrance regression completed GT/raw for three seeds. With common validation selection, 2–5 m entrance MAE was 1.386 m for standalone scalar, 1.255 m for integrated scalar, and 0.918 m for integrated dense across 222 entrances. P90 was 3.714, 3.338, and 1.906 m respectively. Scalar reduced parameters by 5.8% versus the integrated depth map, which retained lower near-distance error in all three seeds. [Matched comparisons](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-integrated-depth-entrance-regression-v1#results)
 
 入口距離の直接回帰では、GT/rawの3 seedを各100エポック学習し、入口距離を使う同じ検証スコアで `main-only` と回帰版の重みを選んだ。自前1,074枚のテストでは入口645箇所のMAEが2.276→1.680 m、角度MAEが13.243→9.318°、信号macro F1が0.8977→0.9190に改善し、パラメータが34.9%減った。2〜5 mの222箇所では入口MAEが1.284→1.386 m、P90が3.342→3.714 mに悪化した。ここでの深度指標は入口ごとの距離誤差。 [距離帯・信号クラス・seed別の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-depth-entrance-distance-regression-v1#結果)
 
