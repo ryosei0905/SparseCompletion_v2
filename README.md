@@ -25,11 +25,33 @@
 
 ## 結果
 
-全4教師条件の照合、41件のテスト、GT/raw・Pseudo/canonicalの実データによるCUDA更新を確認した。補助デコーダーを除いた推論チェックポイントを別モデルに厳密に読み込み、出力が一致した。学習時は3,971,133パラメータ、推論時は統合直接回帰と同じ3,717,052パラメータ。本学習の精度・TFLite実測は未取得。
+GT/rawの3 seed（42・43・44）が各100エポック完了した。自前テストは1,074枚、2〜5 mの距離評価は共通の222入口、ImVisibleテストは1,044枚。選定は各構成で同じ検証指標を使った。以下は3 seed平均。
+
+| 指標 / Metric | 統合直接回帰 / Scalar control | 深度マップの教師あり / Scalar + dense supervision |
+| --- | ---: | ---: |
+| 全距離の入口MAE / All-range entrance MAE (m) | 1.736178 | 1.691644 |
+| 2〜5 m入口MAE / Entrance MAE (m) | 1.255272 | 1.246769 |
+| 2〜5 m入口RMSE / Entrance RMSE (m) | 2.037409 | 2.065515 |
+| 2〜5 m入口P90 / Entrance P90 (m) | 3.337706 | 3.204802 |
+| 2中点由来の角度MAE / Midpoint-derived angle MAE (°) | 8.341603 | 8.394472 |
+| 直接角度MAE / Direct angle MAE (°) | 6.348027 | 6.361920 |
+| 自前信号macro F1 / In-house signal macro F1 | 0.927377 | 0.931314 |
+| ImVisible信号macro F1 / ImVisible signal macro F1 | 0.918519 | 0.917925 |
+| 推論パラメータ数 / Inference parameters | 3,717,052 | 3,717,052 |
+
+| 2〜5 mでの変化（教師あり − 対照）/ Paired change (m) | MAE | RMSE | P90 |
+| --- | ---: | ---: | ---: |
+| seed 42 | +0.011 | +0.091 | −0.200 |
+| seed 43 | +0.091 | +0.223 | +0.008 |
+| seed 44 | −0.128 | −0.229 | −0.207 |
+
+選定エポックはseed 42・43・44の順に対照が72・100・79、教師ありが72・69・100。補助デコーダーを除いた `*_inference.pt` 3本のハッシュを照合し、保存済みの主要な自前指標を再現した。TFLite速度は未計測。
 
 ## 考察
 
-入口距離のMAE・P90が改善するときに、角度やクラス別信号精度も保てるかを比較する。画素深度の補助損失で学習時の計算量は増える。推論用モデルは入口距離と既存の信号・横断歩道の出力を持つ。
+近距離の入口MAEは平均で0.85 cm改善したが、改善はseed 44のみ。誤差の90パーセンタイルは平均で13.3 cm下がり、2 seedで改善した。大きな誤差に敏感なRMSEは平均で2.8 cm上がった。自前信号macro F1の平均は0.0039上がったが、改善したのはseed 43のみ。角度とImVisibleの平均はほぼ横ばいだった。
+
+同じ222箇所を評価した統合の4段軽量深度マップ版は、2〜5 mの入口MAEが0.918 m、P90が1.906 m。深度マップの教師を追加した直接回帰版は、これら2指標で全seedにおいて深度マップ版を下回った。推論パラメータは深度マップ版より5.8%少ないが、近距離の入口精度を優先する場合は4段版が有力。
 
 ## Purpose
 
@@ -41,8 +63,8 @@ Add the four-stage lightweight depth decoder only during training. Train its out
 
 ## Results
 
-Verified the four condition inputs, 41 tests and CUDA updates using real GT/raw and pseudo/canonical data. The standalone inference checkpoint loads strictly and reproduces the evaluation outputs. Parameter counts are 3,971,133 in training and 3,717,052 at inference. Full training and mobile benchmarks are pending.
+GT/raw completed 100 epochs for three seeds. The bilingual tables above give the held-out means and paired changes on 222 entrances at 2–5 m, using 1,074 in-house and 1,044 ImVisible test images for the relevant tasks. The saved scalar-only inference checkpoint hashes matched, and replay reproduced the in-house metrics. TFLite runtime remains unmeasured.
 
 ## Interpretation
 
-Evaluate the size-preserving change using entrance MAE, RMSE and P90 with the same validation selection, and check the other tasks for changes.
+Auxiliary supervision reduced mean near-range MAE by 0.85 cm, with improvement in one of three seeds. P90 improved by 13.3 cm on average, while RMSE increased by 2.8 cm. The integrated four-stage depth-map control achieved 0.918 m MAE and 1.906 m P90 on the same 222 entrances and outperformed the scalar variant on both metrics in each seed. The scalar inference model preserves a 5.8% parameter saving versus that control. The four-stage model remains the candidate when near-range entrance accuracy has priority.
