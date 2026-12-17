@@ -281,6 +281,12 @@ Between the FP16 models, the lightweight decoder reduced file size by 30.9%, med
 
 [seed別・クラス別の結果 / Per-seed and per-class results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#学習済みモデルのtflite評価--trained-tflite-evaluation) · [学習済み軽量モデル / Trained lightweight exports](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/2026-12-15-integrated-mobile-comparison-v1)
 
+### 4段軽量モデルの量子化 / Quantization of the lightweight model
+
+GT/raw・3 seedで、FP16と同じ選定重みをINT8に量子化した。自前テスト1,074枚で容量7.58→4.63 MiB、PC推論中央値9.86→6.22 ms、2点角度MAE 8.304→25.109°、2〜5 mの画素深度RMSE 0.6901→0.9189 m、入口距離MAE 0.9332→2.4756 m、信号macro F1 0.9342→0.8721。総合候補はFP16を維持する。重みINT8・中間INT16は4.75 MiBで、3 seedの変換と短時間計測まで実施した。 [量子化ブランチの結果と実行方法](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-integrated-tflite-quantization-v1#結果--results)
+
+Across three matched GT/raw seeds, INT8 reduced the FP16 model from 7.58 to 4.63 MiB and reduced median PC inference time from 9.86 to 6.22 ms. Two-point angle MAE rose from 8.304° to 25.109°, 2–5 m pixel RMSE rose from 0.6901 to 0.9189 m, and in-house signal macro F1 fell from 0.9342 to 0.8721. FP16 remains the candidate. INT8 weights with INT16 activations produced 4.75 MiB files with CPU smoke results. [Results and usage](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-integrated-tflite-quantization-v1#結果--results)
+
 ## TFLite変換 / TFLite export
 
 統合実験の[変換済みモデル72本](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models)をダウンロードできます。FP32・FP16は各36本です。
