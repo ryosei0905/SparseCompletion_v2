@@ -36,6 +36,8 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_ENTRANCE.cmd |
 | [入口距離の直接回帰 / Direct entrance-distance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-depth-entrance-distance-regression-v1#学習手順--usage) | `START_ENTRANCE_REGRESSION.cmd` |
 | [入口距離を直接回帰する統合モデル / Integrated entrance-distance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-integrated-depth-entrance-regression-v1#学習手順--usage) | `START_INTEGRATED_ENTRANCE.cmd` |
+| [軽量深度デコーダーの3段化 / Three-stage lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-decoder-three-stage-v1#実行方法--usage) | `START_DEPTH_DECODER_STAGES.cmd` |
+| [学習時の深度マップ補助 / Dense supervision for entrance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-entrance-dense-supervision-v1#実行方法--usage) | `START_DEPTH_DENSE_SUPERVISION.cmd` |
 | [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_LIGHTWEIGHT.cmd |
 | [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ENCODER_COMPARISON.cmd |
 | [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_PIPELINE_SCHEDULE.cmd |
@@ -146,6 +148,20 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
 
 ## 追加実験の評価結果 / Additional experiment results
+
+### 軽量深度デコーダーの3段化 / Three-stage lightweight depth decoder
+
+GT/raw・各100エポック・3 seed。4段→3段で全距離の画素RMSEは1.699→1.672 m。自前テスト1,074枚の2〜5 mでは画素RMSEが0.690→0.712 m、推定入口のMAEが0.932→1.061 m、P90が2.142→2.474 m（227箇所）。入口のMAE・P90は全seedで悪化し、パラメータ削減は0.10%。2中点由来の角度MAEは8.295→8.673°、自前信号macro F1は0.9342→0.9292。近距離を優先して4段を残す。 [評価結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-decoder-three-stage-v1#結果)
+
+Across three GT/raw seeds, the three-stage decoder improved all-range pixel RMSE (1.699→1.672 m) but increased 2–5 m predicted entrance MAE (0.932→1.061 m) and P90 (2.142→2.474 m) in every seed. Parameters fell by 0.10%. The four-stage lightweight model remains the candidate for near-range use. [Results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-decoder-three-stage-v1#results)
+
+### 学習時だけ深度マップを使う入口距離回帰 / Dense supervision for entrance regression
+
+GT/raw・各100エポック・3 seed。同じ入口距離回帰ヘッドで、画素の深度損失を学習時だけ加えた。2〜5 mの222入口では、MAEが1.255→1.247 m（改善1/3 seed）、RMSEが2.037→2.066 m、P90が3.338→3.205 m。推論時は両構成とも3,717,052パラメータ。同条件で4段軽量深度マップ版はMAE 0.918 m・P90 1.906 m。 [評価結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-entrance-dense-supervision-v1#結果)
+
+Across three GT/raw seeds, auxiliary depth-map supervision lowered scalar-regression entrance MAE from 1.255 to 1.247 m and P90 from 3.338 to 3.205 m on the same 222 near entrances. RMSE increased from 2.037 to 2.066 m, and only one seed improved in MAE. The matched lightweight depth map scored 0.918 m MAE and 1.906 m P90. [Results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-entrance-dense-supervision-v1#results)
+
+### 既報の追加実験 / Previous additional experiments
 
 入口距離を直接回帰する統合版のGT/rawは3 seedで完了。共通の検証選定・自前テスト1,074枚で、2〜5 mの222入口のMAEは単独回帰1.386 m、統合直接回帰1.255 m、統合深度マップ0.918 m。P90は順に3.714、3.338、1.906 m。統合深度マップからパラメータは394.8万→371.7万（5.8%減）、2中点角度MAEは8.934→8.342°、自前信号macro F1は0.9289→0.9274、ImVisibleは0.9201→0.9185。近距離誤差を優先する候補は統合深度マップ。 [3対照との揃えた比較](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-integrated-depth-entrance-regression-v1#結果)
 
