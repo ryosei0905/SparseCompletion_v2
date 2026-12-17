@@ -28,14 +28,15 @@ COMPARISON_METRICS = (
 )
 
 
-def teacher_manifest(rows):
+def teacher_manifest(rows, *, grid=None):
     """Use the imported grid's train-only teacher paths and verify the existing hashes."""
+    grid = grid or baseline.GRID
     rows = [
-        dict(row, teacher_path=str(baseline.GRID / "teachers" / (row["frame_id"] + ".npy"))
+        dict(row, teacher_path=str(grid / "teachers" / (row["frame_id"] + ".npy"))
              if row["split"] == "train" else "")
         for row in rows
     ]
-    path = baseline.GRID / "teacher_coverage.json"
+    path = grid / "teacher_coverage.json"
     coverage = baseline.read_json(path)
     training_ids = {row["frame_id"] for row in rows if row["split"] == "train"}
     teachers = set(coverage["labels_sha256"])
@@ -43,7 +44,7 @@ def teacher_manifest(rows):
     if (teachers & skipped or (teachers | skipped) != training_ids
             or len(teachers) != coverage["teacher_frames"] or len(training_ids) != coverage["train_frames"]):
         raise ValueError("The imported teacher coverage does not match the shared training split")
-    baseline.verify_teachers(rows, Path(coverage["snapshot"]))
+    baseline.verify_teachers(rows, Path(coverage["snapshot"]), grid=grid)
     return rows, baseline.digest(path)
 
 

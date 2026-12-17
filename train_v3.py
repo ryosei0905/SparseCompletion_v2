@@ -29,6 +29,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
+from color_space import input_transform
 from model import MultiTaskNet
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
@@ -49,7 +50,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
     use_teacher = cfg["depth_source"] == "pseudo"
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
-                 kpt_order=cfg["kpt_order"])
+                 kpt_order=cfg["kpt_order"], transform=input_transform(cfg.get("input_color_space", "rgb")))
     train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
