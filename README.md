@@ -12,6 +12,9 @@ This branch provides the TFLite exports of selected checkpoints from the integra
 The directory hierarchy preserves the source experiment, configuration, training condition and seed.
 The [manifest](models/manifest.csv) records the selected epoch, file size and SHA-256 of each export.
 
+`2026-12-13-integrated-multitask-v3` は変換元を示す過去のブランチ名。現在もモデルと対応する選定エポックはこの保存ブランチの一覧で確認できる。
+`2026-12-13-integrated-multitask-v3` is a historical source branch name. Its exported models and selected epochs are preserved here.
+
 ## 結果 / Results
 
 | 元の実験 / Source experiment | FP32 | FP16 |
