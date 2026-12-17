@@ -2,6 +2,14 @@
 
 [日本語](#日本語の学習記録) | [English](#training-summary-in-english)
 
+## 推奨TFLiteモデル / Recommended TFLite model
+
+**[4段軽量FP16ファイル・seed 44](https://github.com/ryosei0905/SparseCompletion_v2/blob/2026-12-15-integrated-tflite-models-v1/models/recommended/efficientnet-b0-lightweight-depth-gt-raw-seed-44-fp16.tflite)** · [配布一覧](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1) · [学習設定と評価](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1)
+
+ファイル名は `efficientnet-b0-lightweight-depth-gt-raw-seed-44-fp16.tflite`。学習は `2026-12-15-integrated-mobile-comparison-v1` の `decoder` 構成（GT/raw、seed 44、epoch 87）、配布ファイルは `2026-12-15-integrated-tflite-models-v1` の `models/recommended/` にあります。3 seedではseed 44の検証総合スコアが最大でした。既報の7.58 MiB・9.13 msは構成の3 seed平均です。
+
+The download is the EfficientNet-B0 four-stage lightweight decoder with FP16 weights. It uses the GT/raw seed-44, epoch-87 checkpoint selected by validation. See the distribution branch for all seeds and the training branch for the recipe and measurements.
+
 ## 学習手順 / How to train
 
 PowerShellでリポジトリを開き、下表から実験ブランチに切り替えます。各READMEにCUDA環境、共有データ、必要な対照重み、事前確認、起動、再開方法を記載しています。新しい環境では、移入元ブランチのGT/rawから始め、後続の比較に必要な保存済み対照を準備します。
@@ -279,7 +287,7 @@ FP16同士では、軽量型で容量が30.9%、CPU推論中央値が64.8%減り
 
 Between the FP16 models, the lightweight decoder reduced file size by 30.9%, median CPU time by 64.8% and 2–5 m RMSE by 4.33 cm. Two-point angle MAE increased by 0.196°, while direct angle MAE decreased by 0.142°. Near-depth RMSE improved for every seed. The two-point angle improved for seeds 42 and 44 and worsened substantially for seed 43. Depth MAE sampled at the predicted entrance went from 0.9265 m to 0.9332 m. In-house Green F1 rose from 89.26% to 90.53%, while Red F1 fell from 92.24% to 90.70%.
 
-[seed別・クラス別の結果 / Per-seed and per-class results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#学習済みモデルのtflite評価--trained-tflite-evaluation) · [学習済み軽量モデル / Trained lightweight exports](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/2026-12-15-integrated-mobile-comparison-v1)
+[seed別・クラス別の結果 / Per-seed and per-class results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#学習済みモデルのtflite評価--trained-tflite-evaluation) · [学習済み軽量モデル / Trained lightweight exports](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/recommended)
 
 ### 4段軽量モデルの量子化 / Quantization of the lightweight model
 
