@@ -1,5 +1,11 @@
 # 4段軽量モデルのTFLite量子化比較 / TFLite quantization of the four-stage lightweight model
 
+## 第一候補の入手先 / Recommended FP16 download
+
+アプリに載せる第一候補は[4段軽量FP16・seed 44・epoch 87](https://github.com/ryosei0905/SparseCompletion_v2/blob/2026-12-15-integrated-tflite-models-v1/models/recommended/efficientnet-b0-lightweight-depth-gt-raw-seed-44-fp16.tflite)。学習は[モバイル比較ブランチ](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1)、ダウンロードは[配布ブランチ](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1)から。この量子化比較ブランチで使う入口は [`START_TFLITE_QUANTIZATION.cmd`](START_TFLITE_QUANTIZATION.cmd)、変換処理は [`tflite_quantization.py`](tflite_quantization.py)、評価処理は [`evaluate_branch_tflite.py`](evaluate_branch_tflite.py)。生成したモデルと評価ファイルは[実行方法](#実行方法--usage)に示した `.local` の保存先を参照。
+
+The recommended app asset is the [four-stage lightweight FP16 export, seed 44, epoch 87](https://github.com/ryosei0905/SparseCompletion_v2/blob/2026-12-15-integrated-tflite-models-v1/models/recommended/efficientnet-b0-lightweight-depth-gt-raw-seed-44-fp16.tflite) from the distribution branch. For the quantization comparison, start with the launcher, then consult the conversion and evaluation scripts linked above. Local outputs are listed under [Usage](#実行方法--usage).
+
 ## 目的 / Purpose
 
 [4段軽量デコーダーを使う統合モデル](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1)を固定し、スマホ向けの容量削減と信号・角度・近距離深度への影響を測る。中間値にINT16を使う価値を、FP16とINT8を含む3形式で比較する。
