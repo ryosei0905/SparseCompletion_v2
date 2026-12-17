@@ -51,12 +51,28 @@ Run from this branch's checkout. With no arguments the launcher compares all thr
 
 ## 結果 / Results
 
-元の3 seedと校正データを照合した。比較評価は実行中。
+GT/raw・3 seed。3形式すべてを生成し、合計9ファイルで入出力と推論時の有限値を確認した。3 seedとも、通常畳み込み77・深さ方向畳み込み20・全結合6で、指定したINT8重みとINT8またはINT16の中間値を確認した。FP16とINT8は自前1,074枚とImVisible 1,044枚の全テストを完了。INT16中間値版は出力検証と12枚の短時間計測まで実施した。
 
-The three archived seeds and calibration inputs were verified. The paired tests are in progress.
+| 指標 / Metric | FP16 | INT8 | 重みINT8・中間INT16 |
+| --- | ---: | ---: | ---: |
+| 容量 / Size (MiB) | 7.58 | 4.63 | 4.75 |
+| 2点角度MAE / Two-point angle MAE (°) | 8.304 | 25.109 | 未評価 / Pending |
+| 直接角度MAE / Direct angle MAE (°) | 6.331 | 14.972 | 未評価 / Pending |
+| 2〜5 mの画素深度RMSE / Near pixel RMSE (m) | 0.6901 | 0.9189 | 未評価 / Pending |
+| 2〜5 mの入口距離MAE / Near entrance MAE (m) | 0.9332 | 2.4756 | 未評価 / Pending |
+| 自前信号macro F1 / In-house signal macro F1 | 0.9342 | 0.8721 | 未評価 / Pending |
+| ImVisible信号macro F1 / ImVisible signal macro F1 | 0.9200 | 0.8936 | 未評価 / Pending |
+| PC推論中央値・自前テスト / CPU median invoke, full test (ms) | 9.86 | 6.22 | 未計測 / Pending |
+| PC推論中央値・検証12枚 / CPU median invoke, 12 validation frames (ms) | 9.22 | 6.06 | 538.30 |
+
+PCはWindows、AMD Ryzen 7 9700X、TensorFlow 2.19.0のTFLite、4スレッド。短時間計測は同じ検証12枚（各クラス4枚）を使い、ウォームアップ3回を除いた。表はseedごとの値の平均。各モデルの校正・変換記録、全テストのクラス別指標と短時間計測はローカルの実験フォルダに保存した。単体テスト38件が通過した。
+
+All nine artifacts passed CPU invocation and finite-output checks. FP16 and INT8 were evaluated on both complete test sets. INT8/INT16 was exported for all three seeds and timed on twelve validation images. Full held-out INT8/INT16 accuracy remains pending. Table values are means across seeds. CPU timing used TensorFlow 2.19.0 on a Ryzen 7 9700X with four threads. The short benchmark excluded three warmup calls. All 38 unit tests passed.
 
 ## 考察 / Interpretation
 
-採用の判断には、信号のクラス別指標、角度、画素深度と入口距離、容量と処理時間を用いる。実機の処理時間は同じ端末・同じ入力で別途比較する。
+INT8では容量が38.9%減り、PCでの推論も短くなった。2点角度MAEは16.805°増え、2〜5 mの入口距離MAEは1.542 m増えた。自前信号のGreen再現率は87.30%から69.05%に低下した。この変換設定では3タスクの精度を重視してFP16を採用候補に残す。
 
-Compare class-wise signal metrics, angle, pixel depth and entrance distance along with file size and runtime. Measure target-device latency separately with matched inputs.
+INT16中間値版も約37%小さい。PCの短時間計測では538.30 ms/枚で、全件評価は3 seedで約1時間かかる見込み。全件評価は `--precision int8-int16` で個別に実行できる。スマートフォンでの速度は端末で確認する。
+
+INT8 reduced storage by 38.9% and shortened CPU inference. The two-point angle, near entrance distance and in-house Green recall regressed. FP16 remains the deployment candidate for this comparison. INT8/INT16 reduced storage by about 37%. It took 538.30 ms per image in the short CPU benchmark, which suggests about one hour for full evaluation across three seeds. The launcher can run its full tests separately. Runtime on a smartphone remains unmeasured.
