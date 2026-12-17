@@ -28,6 +28,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [bbox・高さの補助タスク比較 / Auxiliary-task ablation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1#学習手順--how-to-train) | `START_AUX_ABLATION.cmd` |
 | [学習時のデータ拡張 / Training augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-augmentation-v1#学習手順--how-to-train) | `START_AUGMENTATION.cmd` |
 | [RGBとHSVの比較 / RGB versus HSV input](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-input-color-space-hsv-v1#学習手順) | `START_INPUT_HSV.cmd` |
+| [深度デコーダーへの彩度・明度の追加 / Saturation and value for depth](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-hsv-fusion-v1#学習手順) | `START_DEPTH_HSV_FUSION.cmd` |
 | [元画像と左右反転の併用 / Paired horizontal-flip augmentation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-augmentation-v2#実行--usage) | `START_AUGMENTATION.cmd` |
 | [ImVisible信号識別 v1 / ImVisible signal V1](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-04-signal-imvisible-v1#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
 | [ImVisible信号識別 v2 / ImVisible signal V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-05-signal-imvisible-v2#学習手順--how-to-train) | `START_SIGNAL_IMVISIBLE.cmd` |
@@ -175,6 +176,12 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 bbox・高さなしの `main-only` を対照に、入力をHSVへ変更。GT/raw・各100エポック・3 seed、自前テスト1,074枚で、2〜5 mの画素RMSEは0.7453→0.7705 m、2中点角度MAEは13.534→15.807°、信号macro F1は0.9057→0.7004となり、いずれも全seedで悪化した。Green F1は0.8487→0.4706。正解位置から読む2〜5 mの入口MAEは0.7424→0.7495 m（227箇所、改善1/3 seed）。今回の比較ではRGBを採用する。 [クラス別・seed別の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-input-color-space-hsv-v1#結果)
 
 Switching the matched `main-only` inputs from RGB to HSV increased 2–5 m pixel RMSE (0.7453→0.7705 m) and midpoint-derived angle MAE (13.534→15.807°), and lowered signal macro F1 (0.9057→0.7004) in all three GT/raw seeds on the 1,074-image test set. Green F1 fell from 0.8487 to 0.4706. MAE at 227 annotated near entrances increased from 0.7424 to 0.7495 m, with one seed improving. Retain RGB. [Results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-input-color-space-hsv-v1#results)
+
+### 深度デコーダーへの彩度・明度の追加 / Saturation and value for depth
+
+RGB入力を維持し、深度デコーダーの最終段に彩度Sと明度Vを追加（64パラメータ）。同条件の `main-only` と比較したGT/raw・各100エポック・3 seed、自前テスト1,074枚では、2〜5 mの画素RMSEは0.7453→0.7241 mと全seedで改善。一方、正解入口227箇所のMAEは0.7424→0.8105 m、2中点角度MAEは13.534→14.333°、信号macro F1は0.9057→0.8893と悪化した。入口距離と他タスクを合わせてRGBを維持する。 [クラス別・seed別の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-hsv-fusion-v1#結果)
+
+Adding saturation and value only to the depth decoder (64 parameters) reduced 2–5 m pixel RMSE from 0.7453 to 0.7241 m in a matched GT/raw comparison against `main-only` (three 100-epoch runs, 1,074 test images). MAE at 227 annotated entrances increased from 0.7424 to 0.8105 m, angle MAE from 13.534 to 14.333°, and signal macro F1 fell from 0.9057 to 0.8893. Retain the RGB control for joint performance. [Results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-hsv-fusion-v1#results)
 
 ### 軽量深度デコーダーの3段化 / Three-stage lightweight depth decoder
 
