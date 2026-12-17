@@ -42,11 +42,42 @@ $repo = Split-Path -Parent (git rev-parse --path-format=absolute --git-common-di
 
 ### 結果
 
-全4条件の事前照合と、S・Vの計算・RGB対照との初期値一致・深度側の更新を確認する単体テスト2件が通りました。`GT/raw`・`pseudo/canonical` は実画像でCUDA更新1回、検証、重みの再読み込みまで確認しました。一時的な重みでFP32・FP16のTFLiteに変換し、検証画像3枚で単一RGB入力とPyTorchとの出力比較を確認しました。本学習・テスト評価・端末計測は未実施です。
+`GT/raw` を seed 42・43・44で各100エポック学習し、同条件のRGB `main-only` と自前の `final` テスト1,074枚で比較しました。検証スコアで選んだエポックは、RGBが72・69・79、S・V追加が54・78・76です。学習実装は `96b9a28`、RGB対照は `57c0167` です。他の3条件は本学習結果未取得です。
+
+| 指標（3 seed平均） | RGB | RGB＋S・V | 差（追加後−RGB） |
+| --- | ---: | ---: | ---: |
+| 2〜5 mの画素RMSE ↓ | 0.7453 m | 0.7241 m | −0.0212 m |
+| 全距離の画素RMSE ↓ | 2.7648 m | 2.7792 m | +0.0143 m |
+| 2〜5 mの正解入口位置での深度MAE ↓ | 0.7424 m | 0.8105 m | +0.0681 m |
+| 2〜5 mの正解入口位置での深度P90 ↓ | 1.8174 m | 1.9361 m | +0.1187 m |
+| 2中点角度MAE ↓ | 13.534° | 14.333° | +0.799° |
+| 2中点角度MAE（中心線長32 px以上）↓ | 11.885° | 12.754° | +0.870° |
+| 信号macro F1 ↑ | 0.9057 | 0.8893 | −0.0163 |
+| 信号正解率 ↑ | 97.49% | 97.11% | −0.37ポイント |
+
+2〜5 mの画素RMSEは該当する有効センサ深度を持つ1,070枚の画像ごとのRMSEを平均した値です。入口指標は、アノテーション上の同一入口227箇所で計算しています。角度の対象は786物体、中心線長32 px以上は718物体です。
+
+| 信号クラス（枚数） | 適合率 RGB → RGB＋S・V | 再現率 RGB → RGB＋S・V | F1 RGB → RGB＋S・V |
+| --- | ---: | ---: | ---: |
+| No-Light（951） | 0.9800 → 0.9766 | 0.9951 → 0.9954 | 0.9875 → 0.9859 |
+| Green（42） | 0.9268 → 0.9393 | 0.7857 → 0.7381 | 0.8487 → 0.8263 |
+| Red（81） | 0.9320 → 0.9125 | 0.8354 → 0.8066 | 0.8809 → 0.8558 |
+
+| Seed | 2〜5 m画素RMSEの差 (m) | 入口MAEの差 (m) | 2中点角度MAEの差 (°) | 信号macro F1の差 |
+| --- | ---: | ---: | ---: | ---: |
+| 42 | −0.0112 | +0.1881 | +2.615 | −0.0213 |
+| 43 | −0.0345 | +0.0660 | −0.591 | +0.0088 |
+| 44 | −0.0179 | −0.0499 | +0.374 | −0.0365 |
+
+[seed別の比較CSV](reports/depth_hsv_fusion/gt_raw/comparison.csv) · [集計JSON](reports/depth_hsv_fusion/gt_raw/comparison.json)
+
+選定重み6本のハッシュを照合し、CUDAでテストを再実行しました。保存済みの指標、評価対象数、信号の混同行列と一致しました。
+
+一時重みによるFP32・FP16のTFLite変換と検証画像3枚での推論を実装時に確認しました。本学習の重みでのTFLite精度と端末処理時間は未計測です。
 
 ### 考察
 
-S・Vは既存のRGBから得られます。近距離深度の改善があれば、深度デコーダーにこの表現を直接渡す効果を示します。共有エンコーダーは3タスクで更新されるため、信号と角度も評価します。採用の判断には、2〜5 m RMSEと入口MAE、青・赤のクラス別指標、角度MAE、S・Vの計算を含む端末処理時間を使います。
+2〜5 mの画素RMSEは3 seedすべてで改善し、平均で2.1 cm下がりました。同距離帯の入口MAEは2 seedで悪化し、平均で6.8 cm増えました。近距離の画素全体と、入口周辺の局所深度で結果が分かれています。青の適合率は上がりましたが、再現率は4.76ポイント低下しました。角度MAEと信号macro F1もそれぞれ2 seedで悪化したため、入口距離・角度・信号を合わせて重視する現行構成ではRGBを維持します。
 
 ## English
 
@@ -66,8 +97,25 @@ Use [the commands above](#学習手順) from the worktree. The launcher supports
 
 ### Results
 
-Preflight passed for all four conditions. Two unit tests verified S/V computation, matching initialization, and a trainable depth-only residual. One CUDA update, validation, and checkpoint reload passed on real images for both `GT/raw` and `pseudo/canonical`. FP32 and FP16 TFLite exports from a temporary checkpoint were checked against PyTorch on three validation images with one RGB input. Full training, test evaluation, and device benchmarks are pending.
+`GT/raw` completed 100 epochs for seeds 42, 43, and 44. Validation selected RGB checkpoints at epochs 72, 69, and 79 and RGB+S/V checkpoints at epochs 54, 78, and 76. The three-seed means below use the same 1,074-image `final` test split. Test results for the other three conditions are pending.
+
+| Metric | RGB | RGB+S/V |
+| --- | ---: | ---: |
+| 2–5 m pixel RMSE (1,070 images) | 0.7453 m | 0.7241 m |
+| All-range pixel RMSE | 2.7648 m | 2.7792 m |
+| 2–5 m depth MAE at annotated entrances (227 locations) | 0.7424 m | 0.8105 m |
+| 2–5 m depth P90 at annotated entrances | 1.8174 m | 1.9361 m |
+| Midpoint-derived angle MAE | 13.534° | 14.333° |
+| Signal macro F1 | 0.9057 | 0.8893 |
+| Green F1 | 0.8487 | 0.8263 |
+| Red F1 | 0.8809 | 0.8558 |
+
+[Paired CSV by seed](reports/depth_hsv_fusion/gt_raw/comparison.csv) · [Summary JSON](reports/depth_hsv_fusion/gt_raw/comparison.json)
+
+All six selected checkpoints passed hash verification. CUDA reevaluation reproduced the saved metrics, evaluation counts, and signal confusion matrices.
+
+FP32 and FP16 TFLite conversion was tested with a temporary checkpoint and three validation images. Trained TFLite accuracy and phone latency remain unmeasured.
 
 ### Discussion
 
-S and V express information already present in the RGB image. This comparison measures the effect of giving the depth decoder direct access to that representation. The encoder is jointly trained, so angle and signal still need to be checked. Compare near-range depth and entrance errors, Green/Red performance, angle error, and on-device latency before adopting the change.
+Near-range pixel RMSE improved in all three seeds by 2.1 cm on average, while entrance MAE increased by 6.8 cm on average and worsened in two seeds. Green precision improved, with a 4.76-point drop in recall. Angle MAE and signal macro F1 each regressed in two seeds. Retain RGB when prioritizing the combined performance on entrance depth, angle, and signal recognition.
