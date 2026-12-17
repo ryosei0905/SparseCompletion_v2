@@ -1,4 +1,4 @@
-"""Evaluate exported FP32 and FP16 models on the fixed final and ImVisible tests."""
+"""Evaluate exported floating-point and quantized models on the fixed final and ImVisible tests."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -421,7 +421,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--branch", choices=tuple(EXPERIMENTS), nargs="+")
     parser.add_argument("--condition", choices=tuple(CONDITIONS.values()), nargs="+", default=list(CONDITIONS.values()))
-    parser.add_argument("--precision", choices=FORMATS, nargs="+", default=list(FORMATS))
+    parser.add_argument("--precision", choices=(*FORMATS, "int8", "int8-int16"), nargs="+", default=list(FORMATS))
     parser.add_argument("--seed", type=int, choices=(42, 43, 44), nargs="+", default=[42, 43, 44])
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--threads", type=int, default=1)
