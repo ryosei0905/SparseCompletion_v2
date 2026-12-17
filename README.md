@@ -1,5 +1,23 @@
 # 統合モデルのエンコーダー・デコーダー比較 / Integrated mobile model comparison
 
+## 第一候補のファイル / Recommended export
+
+**[seed 44・epoch 87のFP16ファイルを開く](https://github.com/ryosei0905/SparseCompletion_v2/blob/2026-12-15-integrated-tflite-models-v1/models/recommended/efficientnet-b0-lightweight-depth-gt-raw-seed-44-fp16.tflite)** · [全seed・FP32も含む一覧](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/recommended)
+
+この学習ブランチの `--profile decoder` が、EfficientNet-B0＋4段軽量深度デコーダー（GT/raw、構成ID `cba54ab97556df5a8042`）。上のファイルは[配布ブランチ](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1)の `models/recommended/` にあり、3 seed中で検証総合スコアが最大のseed 44を使う。
+
+The recommended download is the validation-selected GT/raw seed-44, epoch-87 FP16 export of this branch's `decoder` profile. The distribution branch carries all three seeds and both precisions.
+
+| 確認したい内容 / Where to look | 対応するファイル / Entry point |
+| --- | --- |
+| 4構成の切り替えと学習 / Train the four configurations | [`START_INTEGRATED.cmd`](START_INTEGRATED.cmd) → [`integrated_mobile.py`](integrated_mobile.py) |
+| 共有エンコーダー・各ヘッド・深度デコーダー / Model architecture | [`model.py`](model.py) |
+| 統合学習の設定と実行 / Integrated training | [`integration_grid.py`](integration_grid.py) · [`integrated_multitask.py`](integrated_multitask.py) |
+| TFLite変換と固定テスト / TFLite export and test | [`export_branch_tflite.py`](export_branch_tflite.py) · [`evaluate_branch_tflite.py`](evaluate_branch_tflite.py) |
+| 数値の比較・再実行 / Measurements and reproduction | [TFLite評価](#学習済みモデルのtflite評価--trained-tflite-evaluation) · [実行方法](#実行方法--usage) |
+
+ローカルの選定記録は `.local/integrated_search_depth_mask/runs/gt_raw/cba54ab97556df5a8042/selection_lock.json`。seed 44のPyTorch重みは同じフォルダの `seed_44/v3_gt_raw_efficientnet_b0_softdelta_last.pt` にある。
+
 ## 目的
 
 統合V3/V4の共通1位を出発点に、共有エンコーダーと深度デコーダーの軽量化が3タスクの精度と推論負荷に与える影響を調べる。個別の比較で得た知見を、共通1位の学習条件で検証する。
@@ -121,7 +139,7 @@ Lightweight FP16 was 49.6% smaller than lightweight FP32, with a 0.02 ms differe
 
 </details>
 
-[変換済み軽量モデル / Lightweight TFLite downloads](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/2026-12-15-integrated-mobile-comparison-v1)
+[変換済み軽量モデル / Lightweight TFLite downloads](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-tflite-models-v1/models/recommended)
 
 ## 左右反転を使ったテスト / Horizontal-flip inference
 
