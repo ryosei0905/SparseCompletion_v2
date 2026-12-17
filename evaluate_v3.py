@@ -24,6 +24,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn, IMG_SIZE
+from entrance_evaluation import EntranceDepthMetrics
 from model import MultiTaskNet
 from box_ops import cxcywh_to_xyxy, box_iou
 from evaluate import compute_depth_metrics, compute_depth_metrics_zoned, ZONES
@@ -58,7 +59,7 @@ def _pairwise_mean(xy):
 
 @torch.no_grad()
 def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_metrics=True,
-                   final_breakdown=False):
+                   final_breakdown=False, entrance_breakdown=False):
     model.eval()
     dl = DataLoader(ds, batch_size=batch_size, shuffle=False,
                     num_workers=num_workers, collate_fn=collate_fn)
@@ -78,6 +79,7 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     measure_angle = include_test_metrics and getattr(ds, 'kpt_order', None) == 'raw'
     angle_sum, angle_count, invalid_predictions = 0., 0, 0
     nonshort_sum, nonshort_count = 0., 0
+    entrance = EntranceDepthMetrics() if entrance_breakdown else None
 
     for batch in dl:
         for k in batch:
@@ -121,6 +123,9 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         vis_all = (batch["keypoints"][..., 2] > 0.5).all(-1)          # [B,M]
         sel = slot & vis_all
         if sel.any():
+            if entrance is not None:
+                entrance.add(batch.get("raw_keypoints", batch["keypoints"]), out["depth"],
+                             batch["depth"], batch["depth_mask"], sel)
             pr = out["keypoints_reg"][sel] * scale                     # [N,4,2] px
             gt = batch["keypoints"][sel][..., :2] * scale
             if include_test_metrics and (measure_angle or "raw_keypoints" in batch):
@@ -188,6 +193,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
     tp,fp,fn,tn=object_cm.tolist()
     res.update(objectness_tp=tp,objectness_fp=fp,objectness_fn=fn,objectness_tn=tn,
                objectness_precision=tp/max(tp+fp,1),objectness_recall=tp/max(tp+fn,1),objectness_f1=2*tp/max(2*tp+fp+fn,1))
+    if entrance is not None:
+        res.update(entrance.summary())
     return res
 
 
@@ -204,17 +211,19 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  model_options=None):
+                  model_options=None, entrance_breakdown=False):
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
-                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical")
+                         return_raw_keypoints=(split == "test" or entrance_breakdown)
+                         and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
                          max_objects=max_objects, **(model_options or {})).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
     res = evaluate_model(model, ds, device, num_workers=num_workers,
-                         include_test_metrics=split == "test", final_breakdown=final_breakdown)
+                         include_test_metrics=split == "test", final_breakdown=final_breakdown,
+                         entrance_breakdown=entrance_breakdown)
     return {**info, "split": split, "n_samples": len(ds), **res}
 
 

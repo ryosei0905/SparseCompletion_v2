@@ -33,6 +33,7 @@ EXPERIMENTS = {
     "2026-12-08-depth-near-range-v1": ("depth_near_range_v1",),
     "2026-12-09-depth-entrance-loss-v1": ("depth_entrance_loss_v1",),
     "2026-12-09-depth-lightweight-v1": ("depth_lightweight_v1",),
+    "2026-12-17-depth-hsv-fusion-v1": ("depth_hsv_fusion_v1",),
 }
 OUTPUT_KEYS = {
     "depth": "depth", "bbox": "bbox", "objectness": "objectness",

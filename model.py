@@ -85,10 +85,19 @@ class UpBlock(nn.Module):
 # ------------------------------------------------------------
 # main model
 # ------------------------------------------------------------
+def saturation_and_value(rgb):
+    """Return HSV saturation and value from a BCHW RGB image in [0, 1]."""
+    value = rgb.amax(dim=1, keepdim=True)
+    chroma = value - rgb.amin(dim=1, keepdim=True)
+    saturation = chroma / torch.where(value > 0, value, 1.0)
+    return torch.cat((saturation, value), dim=1)
+
+
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True
+                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
+                    depth_sv_fusion=False,
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -123,6 +132,8 @@ class MultiTaskNet(nn.Module):
             del self.height_head
         if not predict_bbox:
             del self.bbox_head
+        # A zero residual preserves the seeded RGB model's initial predictions and RNG state.
+        self.depth_sv_weight = nn.Parameter(torch.zeros(d4, 2, 1, 1)) if depth_sv_fusion else None
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
@@ -134,6 +145,9 @@ class MultiTaskNet(nn.Module):
         d = self.up2(d, f3)
         d = self.up3(d, f2)
         d = self.up4(d, f1)
+        if self.depth_sv_weight is not None:
+            sv = F.interpolate(saturation_and_value(x), size=d.shape[-2:], mode="bilinear", align_corners=False)
+            d = d + F.conv2d(sv, self.depth_sv_weight)
         depth = self.depth_head(d)
         depth = F.interpolate(depth, size=(H, W), mode="bilinear", align_corners=False)
         depth = F.softplus(depth)              # depth > 0 (meter)
