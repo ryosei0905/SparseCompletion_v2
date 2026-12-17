@@ -33,11 +33,42 @@ PowerShellでこのブランチの作業フォルダを開き、既存のCUDA対
 
 ### 結果
 
-全4条件の事前照合、単体テスト3件、実画像でのCUDA更新1回・検証・重みの再読み込みを確認しました。本学習後に3 seedの結果を記載します。
+`GT/raw` は seed 42・43・44の各100エポックを完了しました。以下は同条件のRGB `main-only` とHSVを、自前の `final` テスト1,074枚で比較した3 seed平均です。検証スコアで選んだRGBの重みは72・69・79エポック、HSVは65・62・70エポックです。他の3条件のHSVテスト結果は未取得です。
+
+学習実装は `de73eaa`、RGB対照は `57c0167` です。選定重みのハッシュを照合し、6本をCUDAで再評価して保存済みの指標、各指標の対象数、信号の混同行列と一致することを確認しました。
+
+| 指標 | RGB | HSV | 差（HSV−RGB） |
+| --- | ---: | ---: | ---: |
+| 2〜5 mの画素深度RMSE ↓ | 0.7453 m | 0.7705 m | +0.0252 m |
+| 全距離の画素深度RMSE ↓ | 2.7648 m | 2.8597 m | +0.0949 m |
+| 2〜5 mの正解入口位置でのMAE ↓ | 0.7424 m | 0.7495 m | +0.0071 m |
+| 2〜5 mの正解入口位置でのP90 ↓ | 1.8174 m | 1.8930 m | +0.0756 m |
+| 2中点角度MAE ↓ | 13.534° | 15.807° | +2.273° |
+| 2中点角度MAE（正解線長32 px以上）↓ | 11.885° | 13.844° | +1.959° |
+| 信号macro F1 ↑ | 0.9057 | 0.7004 | −0.2053 |
+| 信号正解率 ↑ | 97.49% | 93.70% | −3.79ポイント |
+
+画素の2〜5 m RMSEは、有効なセンサ深度がその範囲にある1,070枚で画像単位のRMSEを平均した値です。入口の距離誤差は、同じ正解入口227箇所で集計しています。角度の対象は全786物体、32 px以上は718物体です。
+
+| 信号クラス（枚数） | 適合率 RGB → HSV | 再現率 RGB → HSV | F1 RGB → HSV |
+| --- | ---: | ---: | ---: |
+| No-Light（951） | 0.9800 → 0.9694 | 0.9951 → 0.9877 | 0.9875 → 0.9785 |
+| Green（42） | 0.9268 → 0.5042 | 0.7857 → 0.4683 | 0.8487 → 0.4706 |
+| Red（81） | 0.9320 → 0.7439 | 0.8354 → 0.5844 | 0.8809 → 0.6520 |
+
+| Seed | 2〜5 m画素RMSEの差 (m) | 正解入口位置MAEの差 (m) | 2中点角度MAEの差 (°) | 信号macro F1の差 |
+| --- | ---: | ---: | ---: | ---: |
+| 42 | +0.0202 | +0.0559 | +4.162 | −0.2036 |
+| 43 | +0.0184 | +0.0405 | +0.993 | −0.2040 |
+| 44 | +0.0369 | −0.0750 | +1.663 | −0.2084 |
+
+[seed別の比較CSV](reports/input_color_space_hsv/gt_raw/comparison.csv) · [集計JSON](reports/input_color_space_hsv/gt_raw/comparison.json)
 
 ### 考察
 
-RGB向けに事前学習した同じ重みから出発するため、この実験は既存モデルにHSV入力を適用する効果を測ります。彩度と明度を分ける仮説と、色相の赤付近に循環の境界があることの影響は、近距離深度と信号のクラス別指標を合わせて判断します。HSVの重みをアプリで使う場合も、学習と同じ色空間変換が必要です。
+今回の入力置換は採用せず、RGBを維持します。2〜5 mの画素深度・角度・信号macro F1は全seedで悪化しました。正解入口での深度MAEは平均差が約0.7 cmと小さく、改善は1 seedでした。角度の悪化は32 px以上の中心線にも残りました。
+
+信号ではGreenとRedの取り違えが増えました。seed平均で、GreenをRedと判定した枚数は42枚中2.0→12.7枚、RedをGreenと判定した枚数は81枚中1.0→13.7枚です。同じRGB事前学習重みに別のチャネル表現を入力したことや、色相の赤付近で値が1から0に折り返すことは原因候補です。今回の実験から、それぞれの寄与は特定できません。判断は `GT/raw` のRGB→HSV全面置換に限ります。
 
 ## English
 
@@ -58,8 +89,26 @@ Open this branch's working directory in PowerShell. Use the existing CUDA-enable
 
 ### Results
 
-Preflight passed for all four conditions. Three unit tests and a real-image smoke test covering one CUDA update, validation, and checkpoint reload passed. Three-seed results are pending full training.
+`GT/raw` completed 100 epochs for seeds 42, 43, and 44. The validation-selected epochs were 72, 69, and 79 for RGB and 65, 62, and 70 for HSV. The tables above report three-seed means and paired differences on the same 1,074 `final` test images. The other three HSV conditions have no recorded test results.
+
+The training implementation was `de73eaa`, with RGB control revision `57c0167`. All six selected checkpoints passed hash verification and CUDA reevaluation reproduced the saved metrics, evaluation counts, and signal confusion matrices.
+
+| Metric | RGB | HSV |
+| --- | ---: | ---: |
+| 2–5 m pixel RMSE (1,070 images) | 0.7453 m | 0.7705 m |
+| All-range pixel RMSE | 2.7648 m | 2.8597 m |
+| 2–5 m MAE at the annotated entrance (227 locations) | 0.7424 m | 0.7495 m |
+| 2–5 m P90 at the annotated entrance | 1.8174 m | 1.8930 m |
+| Midpoint-derived angle MAE (786 objects) | 13.534° | 15.807° |
+| Angle MAE on centerlines at least 32 px (718 objects) | 11.885° | 13.844° |
+| Signal macro F1 | 0.9057 | 0.7004 |
+| Green F1 | 0.8487 | 0.4706 |
+| Red F1 | 0.8809 | 0.6520 |
+
+[Paired CSV by seed](reports/input_color_space_hsv/gt_raw/comparison.csv) · [Summary JSON](reports/input_color_space_hsv/gt_raw/comparison.json)
 
 ### Discussion
 
-This experiment evaluates HSV with the same RGB-pretrained initialization used by the current model. The depth results and class-wise signal scores will show how this practical input change affects both tasks, including red signals near the hue discontinuity. Deployment of HSV-trained weights requires equivalent input conversion in the mobile preprocessing path.
+Retain RGB for this model. HSV increased 2–5 m pixel RMSE and angle error and lowered signal macro F1 in every paired seed. Entrance MAE at the annotated location improved in one seed and increased by about 0.7 cm on average. The angle regression persisted among centerlines of at least 32 px.
+
+Green-to-Red and Red-to-Green errors increased. Across seeds, their mean counts rose from 2.0 to 12.7 of 42 Green images and from 1.0 to 13.7 of 81 Red images. The mismatch between RGB-pretrained filters and HSV inputs and the hue discontinuity near red are plausible explanations. This experiment does not isolate their contributions or evaluate feeding HSV features only to the depth decoder.
