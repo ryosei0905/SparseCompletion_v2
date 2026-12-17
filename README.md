@@ -29,29 +29,41 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [格子ヘッド / Spatial-grid head](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v1#学習手順--how-to-train) | `START_ANGLE_SPATIAL_GRID.cmd` |
 | [距離帯別RMSE / Zoned depth RMSE](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-zoned-rmse-v1#学習手順) | `START_DEPTH_ZONED_RMSE.cmd` |
 | [PCGradと勾配診断 / PCGrad and gradient diagnostics](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-pcgrad-main-only-v1#実行方法) | `START_PCGRAD.cmd` |
-| [4点と直接角度 V2 / Four points and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_FOUR_POINT.cmd |
-| [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_NATIVE.cmd |
-| [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ANGLE_SPATIAL_GRID.cmd |
-| [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_NEAR_RANGE.cmd |
-| [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_ENTRANCE.cmd |
+| [4点と直接角度 V2 / Four points and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-four-point-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_ANGLE_FOUR_POINT.cmd` |
+| [2中点と独立角度 V2 / Native midpoint and angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-native-geometry-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_ANGLE_NATIVE.cmd` |
+| [格子4点と直接角度 V2 / Spatial four-point and direct angle V2](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-07-angle-spatial-grid-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_ANGLE_SPATIAL_GRID.cmd` |
+| [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_DEPTH_NEAR_RANGE.cmd` |
+| [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_DEPTH_ENTRANCE.cmd` |
 | [入口距離の直接回帰 / Direct entrance-distance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-depth-entrance-distance-regression-v1#学習手順--usage) | `START_ENTRANCE_REGRESSION.cmd` |
 | [入口距離を直接回帰する統合モデル / Integrated entrance-distance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-integrated-depth-entrance-regression-v1#学習手順--usage) | `START_INTEGRATED_ENTRANCE.cmd` |
 | [軽量深度デコーダーの3段化 / Three-stage lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-decoder-three-stage-v1#実行方法--usage) | `START_DEPTH_DECODER_STAGES.cmd` |
 | [学習時の深度マップ補助 / Dense supervision for entrance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-entrance-dense-supervision-v1#実行方法--usage) | `START_DEPTH_DENSE_SUPERVISION.cmd` |
-| [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_LIGHTWEIGHT.cmd |
-| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_ENCODER_COMPARISON.cmd |
-| [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_PIPELINE_SCHEDULE.cmd |
-| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
-| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
-| [深度欠損マスク / Missing-depth mask](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-missing-mask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | START_DEPTH_MISSING_MASK.cmd |
-| [統合探索 V3（修正マスク・総合順位） / Integrated search V3 (corrected mask, overall ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v3#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
-| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#学習手順と参照記録--training-instructions-and-reference-experiments) | START_INTEGRATED.cmd |
-| [統合モデルの軽量化比較 / Integrated mobile model comparison](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#実行方法--usage) | START_INTEGRATED.cmd |
-| [ImVisible信号識別 v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#学習手順) | START_SIGNAL_IMVISIBLE.cmd |
+| [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_DEPTH_LIGHTWEIGHT.cmd` |
+| [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_ENCODER_COMPARISON.cmd` |
+| [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_PIPELINE_SCHEDULE.cmd` |
+| [統合探索 V1（元マスク） / Integrated search V1 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-11-integrated-multitask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_INTEGRATED.cmd` |
+| [統合探索 V2（元マスク） / Integrated search V2 (original mask)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-12-integrated-multitask-v2#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_INTEGRATED.cmd` |
+| [深度欠損マスク / Missing-depth mask](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-depth-missing-mask-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_DEPTH_MISSING_MASK.cmd` |
+| [統合探索 V3（修正マスク・総合順位） / Integrated search V3 (corrected mask, overall ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v3#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_INTEGRATED.cmd` |
+| [統合探索 V4（修正マスク・タスク順位） / Integrated search V4 (corrected mask, task ranking)](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-14-integrated-depth-mask-v4#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_INTEGRATED.cmd` |
+| [統合モデルの軽量化比較 / Integrated mobile model comparison](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-integrated-mobile-comparison-v1#実行方法--usage) | `START_INTEGRATED.cmd` |
+| [ImVisible信号識別 v3 / ImVisible signal V3](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-15-signal-imvisible-v3#学習手順) | `START_SIGNAL_IMVISIBLE.cmd` |
 
 起動コマンドは切り替えたブランチで実行します。学習中の切り替えは避け、中断した場合は同じブランチ・同じコマンドで再開してください。
 
 Run the launcher from the selected branch. Wait for active training before switching branches. Rerun the same command on the same branch to resume an interrupted run.
+
+### ブランチ名 / Branch names
+
+実験ブランチは `YYYY-MM-DD-実験内容-vN` で管理する。基準実装の移入元は `2026-12-01-import-godofinvoker44-main`。日付が12月5日・6日で末尾に `-bbox-height` が付く2本は、両補助タスクを使った旧角度実験の保存先。12月7日の角度V2はbbox・高さなしの別実験なので、比較対象を確認して使う。
+
+Experiment branches use `YYYY-MM-DD-description-vN`. The imported baseline keeps its original name. The December 5 and 6 branches ending in `-bbox-height` preserve the historical angle experiments with both auxiliary tasks. The December 7 angle V2 experiments omit both tasks.
+
+### 学習成果の保管 / Local experiment files
+
+採用・最終・比較で参照する重み、再開用状態、選定記録と学習曲線は `.local/` に保存する。完了済み実験の未採用の中間重みは容量整理の対象。学習済みモデルの再評価には採用重みを使い、整理後に別の中間エポックを使う比較には、その重みを別に確保する必要がある。
+
+Selected, final and comparison checkpoints, resume states, validation histories and selection records are stored under `.local/`. Intermediate checkpoints from completed runs may be pruned. Evaluation can use the retained checkpoints. Comparing a pruned epoch requires restoring its checkpoint.
 
 ## 日本語の学習記録
 
