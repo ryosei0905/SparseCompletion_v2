@@ -65,7 +65,7 @@ Against V1 with angle loss, GT/raw point-angle MAE fell from 13.082° to 11.677�
 | 2中点V1＋直接角度 | 17.005° | 13.185° | 0.7321 m | 0.8815 |
 | 格子V1・4点 | 15.908° | — | 0.7430 m | 0.8973 |
 
-The table shows the archived GT/raw controls evaluated on the same 1,074 `final` test images, averaged over three seeds. V2 metrics will be added by the launcher after training.
+The table shows the archived GT/raw controls evaluated on the same 1,074 `final` test images, averaged over three seeds. See the Results section above for the completed GT/raw V2 run. The launcher writes any subsequent condition to the comparison files.
 
 ### 実行と保存
 
@@ -84,7 +84,7 @@ The table shows the archived GT/raw controls evaluated on the same 1,074 `final`
 
 GT/rawを主比較とする。canonicalの角度は、予測4点の点順を元のend/startの並びに戻して計算する。保存済みcanonicalの4点モデルもこの方法でテスト値を再測定し、選定時に使った旧基準は `archives.json` に記録する。rawの保存済みテスト値はそのまま使用する。
 
-V2の本学習結果は学習後に出力する。角度を改善した場合も、同じseedの近距離深度と信号の変化を確認する。
+学習済みGT/rawのV2は上の「結果」に掲載した。追加条件の評価では、同じseedの角度・近距離深度・信号を比較表に出力する。
 
 ## Experiment design
 
