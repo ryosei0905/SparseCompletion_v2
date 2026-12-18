@@ -1,4 +1,4 @@
-"""Compare RGB main-only with saturation/value fusion in the depth decoder."""
+"""Compare RGB, depth-side S/V, and depth-side circular H/S/V fusion."""
 
 import argparse
 from hashlib import sha256
@@ -18,83 +18,95 @@ from entrance_evaluation import ENTRANCE_METRICS
 
 CONTROL_REVISION = "57c016717df9aafce6180e0125f1aec019af6d0b"
 CONTROL_RUN = "auxiliary_task_ablation_v1/main-only"
-EXPERIMENT = "depth_hsv_fusion_v1"
+SV_REVISION = "96b9a28ebef9b3b31063e44e392b5aa61d1ae5d3"
+SV_RUN = "depth_hsv_fusion_v1"
+EXPERIMENT = "depth_hsv_fusion_v2"
 CONTROL_OPTIONS = VARIANTS["main-only"]
-MODEL_OPTIONS = {**CONTROL_OPTIONS, "depth_sv_fusion": True}
+SV_OPTIONS = {**CONTROL_OPTIONS, "depth_sv_fusion": True}
+MODEL_OPTIONS = {**CONTROL_OPTIONS, "depth_hue_fusion": True}
 SOURCES = ("aux_ablation.py", "entrance_evaluation.py", "depth_hsv_fusion.py")
 METRICS = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE", *ENTRANCE_METRICS)
-ENTRANCE_COUNTS = ("entrance_2-5m_count", "entrance_2-5m_gt_position_count")
+ENTRANCE_COUNTS = ("entrance_2-5m_count", "entrance_2-5m_gt_position_count",
+                   "entrance_2-5m_predicted_position_count")
 
 
-def check_control(folder, csv_hash, dataset, settings, reference):
+def check_control(folder, csv_hash, dataset, settings, reference, revision):
     expected = dict(**settings, dataset=dataset, effective_csv_sha256=csv_hash,
                     torch_version=str(torch.__version__), seeds=list(baseline.SEEDS),
                     epochs=baseline.EPOCHS, batch_size=baseline.BASE_CFG["batch_size"], precision="FP32")
     protocol = baseline.read_json(folder / "protocol.json")
     if (any(protocol.get(key) != value for key, value in expected.items())
             or baseline.digest(folder / "final_dataset.csv") != csv_hash):
-        raise ValueError(f"The saved RGB main-only protocol differs: {folder}")
+        raise ValueError(f"The saved control protocol differs: {folder}")
     for name, stored in protocol["source_sha256"].items():
         content = subprocess.check_output(
-            ["git", "show", f"{CONTROL_REVISION}:{name}"], cwd=baseline.ROOT,
+            ["git", "show", f"{revision}:{name}"], cwd=baseline.ROOT,
         ).replace(b"\r\n", b"\n")
         if stored not in {sha256(content).hexdigest(), sha256(content.replace(b"\n", b"\r\n")).hexdigest()}:
-            raise ValueError(f"The RGB main-only source differs: {name}")
+            raise ValueError(f"The saved control source differs: {folder}: {name}")
     lock_path = folder / "selection_lock.json"
     lock = baseline.read_json(lock_path)
     if (lock["imported_reference_lock_sha256"] != settings["reference_lock_sha256"]
             or lock["reference_validation_mean"] != reference):
-        raise ValueError(f"The RGB main-only validation reference differs: {folder}")
+        raise ValueError(f"The saved control validation reference differs: {folder}")
     condition = f'{settings["depth_source"]}/{settings["kpt_order"]}'
     baseline.checked_test_results(folder, condition, lock)
     return lock, baseline.digest(lock_path)
 
 
-def write_comparison(output, condition, rgb, rgb_sv, settings, control_hash):
+def write_comparison(output, condition, evaluations, reference_hash, control_hashes):
+    controls = tuple(control_hashes)
     rows = []
-    for before, after in zip(rgb, rgb_sv, strict=True):
-        if before["seed"] != after["seed"] or before[ENTRANCE_COUNTS[0]] != int(after[ENTRANCE_COUNTS[0]]):
-            raise ValueError("RGB and RGB+SV used different seeds or entrance targets")
-        row = dict(seed=int(after["seed"]), rgb_epoch=int(before["selected_epoch"]),
-                   rgb_sv_epoch=int(after["selected_epoch"]))
-        for key in ENTRANCE_COUNTS:
-            row.update({f"rgb_{key}": int(before[key]), f"rgb_sv_{key}": int(after[key])})
+    names = tuple(evaluations)
+    for group in zip(*evaluations.values(), strict=True):
+        if (len({int(record["seed"]) for record in group}) != 1
+                or len({int(record[ENTRANCE_COUNTS[0]]) for record in group}) != 1):
+            raise ValueError("Models used different seeds or entrance targets")
+        row = {"seed": int(group[0]["seed"])}
+        for name, record in zip(names, group, strict=True):
+            row[f"{name}_epoch"] = int(record["selected_epoch"])
+            for key in ENTRANCE_COUNTS:
+                row[f"{name}_{key}"] = int(record[key])
+            for key in METRICS:
+                value = float(record[key]) if record[key] not in ("", None) else None
+                row[f"{name}_{key}"] = value if value is not None and isfinite(value) else None
         for key in METRICS:
-            a = float(before[key]) if before[key] not in ("", None) else None
-            b = float(after[key]) if after[key] not in ("", None) else None
-            a = a if a is not None and isfinite(a) else None
-            b = b if b is not None and isfinite(b) else None
-            row.update({f"rgb_{key}": a, f"rgb_sv_{key}": b,
-                        f"delta_{key}": b - a if a is not None and b is not None else None})
+            candidate = row[f"rgb_svh_{key}"]
+            for name in controls:
+                control = row[f"{name}_{key}"]
+                row[f"delta_vs_{name}_{key}"] = candidate - control if None not in (candidate, control) else None
         rows.append(row)
 
     summary = {}
     for key in METRICS:
-        if any(row[f"delta_{key}"] is None for row in rows):
-            summary[key] = None
-            continue
-        deltas = [row[f"delta_{key}"] for row in rows]
-        summary[key] = dict(rgb=mean(row[f"rgb_{key}"] for row in rows),
-                            rgb_sv=mean(row[f"rgb_sv_{key}"] for row in rows),
-                            paired_delta_mean=mean(deltas), paired_delta_sd=stdev(deltas))
+        means = {}
+        for name in names:
+            values = [row[f"{name}_{key}"] for row in rows]
+            means[name] = mean(values) if None not in values else None
+        deltas = {}
+        for name in controls:
+            values = [row[f"delta_vs_{name}_{key}"] for row in rows]
+            deltas[name] = {"mean": mean(values), "sd": stdev(values)} if None not in values else None
+        summary[key] = {"mean": means, "paired_delta_vs": deltas}
     table = output / "comparison.csv.tmp"
     table.write_bytes(baseline.csv_data(rows))
     table.replace(output / "comparison.csv")
     baseline.write_json(output / "comparison.json", dict(
-        condition=condition, control_revision=CONTROL_REVISION, control=CONTROL_RUN,
-        model_options=MODEL_OPTIONS, delta="rgb_sv_minus_rgb", reference_lock_sha256=settings["reference_lock_sha256"],
-        control_selection_sha256=control_hash, dataset_id=baseline.DATASET_ID,
+        condition=condition, models=list(names), control_revisions={"rgb": CONTROL_REVISION, "rgb_sv": SV_REVISION},
+        model_options=MODEL_OPTIONS, delta="rgb_svh_minus_control", reference_lock_sha256=reference_hash,
+        control_selection_sha256=control_hashes, dataset_id=baseline.DATASET_ID,
         test_images=baseline.SPLIT_SIZES["test"], seeds=baseline.SEEDS, metrics=summary,
     ))
 
 
-def run_condition(output, control, control_lock, control_hash, rows, coco, dataset, settings, reference):
+def run_condition(output, controls, rows, coco, dataset, settings, reference):
     condition = f'{settings["depth_source"]}/{settings["kpt_order"]}'
+    control_hashes = {name: spec[2] for name, spec in controls.items()}
     output.mkdir(parents=True, exist_ok=True)
     with FileLock(str(output / "run.lock"), timeout=0):
         csv_path = baseline.prepare_run(
             output, rows, dataset, extra_sources=SOURCES, **{**settings, "model_options": MODEL_OPTIONS},
-            control_revision=CONTROL_REVISION, control_selection_sha256=control_hash,
+            control_revision=CONTROL_REVISION, control_selection_sha256=control_hashes["rgb"],
         )
         reference_hash = settings["reference_lock_sha256"]
         if not (output / "test_summary.json").is_file():
@@ -110,21 +122,26 @@ def run_condition(output, control, control_lock, control_hash, rows, coco, datas
         lock = baseline.read_json(output / "selection_lock.json")
         if (lock["imported_reference_lock_sha256"] != reference_hash
                 or lock["reference_validation_mean"] != reference):
-            raise ValueError(f"RGB+SV weights use a different validation reference: {condition}")
-        rgb_sv = baseline.checked_test_results(output, condition, lock)
+            raise ValueError(f"RGB+SVH weights use a different validation reference: {condition}")
+        candidate = baseline.checked_test_results(output, condition, lock)
         report = output / "comparison.json"
         if report.is_file() and (output / "comparison.csv").is_file():
-            print(f"Reusing completed comparison: {report}", flush=True)
-            return
-        rgb = []
-        for seed in baseline.SEEDS:
-            entry = control_lock["selected"][str(seed)]
-            result = baseline.evaluate_ckpt(
-                str(control / entry["evaluation_weights"]), str(csv_path), str(coco),
-                split="test", final_breakdown=True, model_options=CONTROL_OPTIONS, entrance_breakdown=True,
-            )
-            rgb.append({"seed": str(seed), "selected_epoch": entry["epoch"], **result})
-        write_comparison(output, condition, rgb, rgb_sv, settings, control_hash)
+            if baseline.read_json(report)["control_selection_sha256"] == control_hashes:
+                print(f"Reusing completed comparison: {report}", flush=True)
+                return
+        evaluations = {}
+        for name, (folder, control_lock, _, options) in controls.items():
+            records = []
+            for seed in baseline.SEEDS:
+                entry = control_lock["selected"][str(seed)]
+                result = baseline.evaluate_ckpt(
+                    str(folder / entry["evaluation_weights"]), str(csv_path), str(coco),
+                    split="test", final_breakdown=True, model_options=options, entrance_breakdown=True,
+                )
+                records.append({"seed": seed, "selected_epoch": entry["epoch"], **result})
+            evaluations[name] = records
+        evaluations["rgb_svh"] = candidate
+        write_comparison(output, condition, evaluations, reference_hash, control_hashes)
         print(f"Paired results: {report}", flush=True)
 
 
@@ -168,15 +185,23 @@ def main():
         csv_hash = sha256(baseline.csv_data(effective)).hexdigest()
         slug = condition.replace("/", "_")
         control = local / CONTROL_RUN / slug
-        lock, control_hash = check_control(control, csv_hash, dataset, settings, reference)
+        lock, control_hash = check_control(control, csv_hash, dataset, settings, reference, CONTROL_REVISION)
+        controls = {"rgb": (control, lock, control_hash, CONTROL_OPTIONS)}
+        sv = local / SV_RUN / slug
+        if (sv / "test_summary.json").is_file():
+            sv_settings = {**settings, "model_options": SV_OPTIONS, "control_revision": CONTROL_REVISION,
+                           "control_selection_sha256": control_hash}
+            sv_lock, sv_hash = check_control(sv, csv_hash, dataset, sv_settings, reference, SV_REVISION)
+            controls["rgb_sv"] = (sv, sv_lock, sv_hash, SV_OPTIONS)
         output = local / EXPERIMENT / slug
-        print(json.dumps(dict(condition=condition, control=str(control), output=str(output),
+        print(json.dumps(dict(condition=condition, controls={name: str(spec[0]) for name, spec in controls.items()},
+                              output=str(output),
                               seeds=baseline.SEEDS, epochs=baseline.EPOCHS, precision="FP32",
                               batch_size=baseline.BASE_CFG["batch_size"], split_sizes=baseline.SPLIT_SIZES,
                               model_options=MODEL_OPTIONS,
                               candidate_completed=(output / "test_summary.json").is_file(),
                               cuda_available=torch.cuda.is_available())), flush=True)
-        experiments.append((output, control, lock, control_hash, effective, coco, dataset, settings, reference))
+        experiments.append((output, controls, effective, coco, dataset, settings, reference))
 
     if not args.verify:
         for experiment in experiments:

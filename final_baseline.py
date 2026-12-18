@@ -14,6 +14,7 @@ import numpy as np
 from local_runtime import ROOT
 from train_v3 import BASE_CFG, run_name, train
 from evaluate_v3 import evaluate_ckpt
+from entrance_evaluation import ENTRANCE_METRICS
 import torch
 
 
@@ -196,8 +197,7 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
                  "point_angle_nonshort_mae_deg", "light_acc", "kpt_px_canon", "objectness_f1",
-                 "mean_iou", "height_mae_cm", "entrance_2-5m_gt_position_mae_m",
-                 "entrance_2-5m_gt_position_p90_m") or key.endswith(("_precision", "_recall", "_f1")))]
+                 "mean_iou", "height_mae_cm", *ENTRANCE_METRICS) or key.endswith(("_precision", "_recall", "_f1")))]
     write_json(output_root / "test_summary.json", {
         "dataset_id": DATASET_ID, "seeds": list(SEEDS), "test_images": SPLIT_SIZES["test"],
         "selected_epochs": {seed: entry["epoch"] for seed, entry in lock["selected"].items()},

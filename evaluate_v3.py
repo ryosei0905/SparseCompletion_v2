@@ -124,8 +124,8 @@ def evaluate_model(model, ds, device, batch_size=8, num_workers=4, include_test_
         sel = slot & vis_all
         if sel.any():
             if entrance is not None:
-                entrance.add(batch.get("raw_keypoints", batch["keypoints"]), out["depth"],
-                             batch["depth"], batch["depth_mask"], sel)
+                entrance.add(out["keypoints_reg"], batch.get("raw_keypoints", batch["keypoints"]), out["depth"],
+                             batch["depth"], batch["depth_mask"], sel, raw_order=batch.get("raw_order"))
             pr = out["keypoints_reg"][sel] * scale                     # [N,4,2] px
             gt = batch["keypoints"][sel][..., :2] * scale
             if include_test_metrics and (measure_angle or "raw_keypoints" in batch):
@@ -216,8 +216,8 @@ def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
-                         return_raw_keypoints=(split == "test" or entrance_breakdown)
-                         and info["kpt_order"] == "canonical")
+                         return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
+                         return_raw_order=entrance_breakdown and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
                          max_objects=max_objects, **(model_options or {})).to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))

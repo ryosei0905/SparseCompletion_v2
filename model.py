@@ -15,6 +15,8 @@ Keypoint punya DUA jalur (bisa dipilih saat forward):
 Ganti encoder cukup dengan mengganti string `encoder_name`.
 """
 
+from math import tau
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -85,19 +87,28 @@ class UpBlock(nn.Module):
 # ------------------------------------------------------------
 # main model
 # ------------------------------------------------------------
-def saturation_and_value(rgb):
-    """Return HSV saturation and value from a BCHW RGB image in [0, 1]."""
+def saturation_and_value(rgb, *, include_hue=False):
+    """Return S/V and optional saturation-weighted circular hue from BCHW RGB."""
     value = rgb.amax(dim=1, keepdim=True)
     chroma = value - rgb.amin(dim=1, keepdim=True)
     saturation = chroma / torch.where(value > 0, value, 1.0)
-    return torch.cat((saturation, value), dim=1)
+    if not include_hue:
+        return torch.cat((saturation, value), dim=1)
+    red, green, blue = rgb.split(1, dim=1)
+    divisor = torch.where(chroma > 0, chroma, 1.0)
+    sector = torch.where(value == red, (green - blue) / divisor,
+                         torch.where(value == green, (blue - red) / divisor + 2,
+                                     (red - green) / divisor + 4))
+    # The circular representation is periodic, so hue does not need to be wrapped.
+    angle = sector * (tau / 6)
+    return torch.cat((saturation, value, saturation * angle.cos(), saturation * angle.sin()), dim=1)
 
 
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
                     min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
-                    depth_sv_fusion=False,
+                    depth_sv_fusion=False, depth_hue_fusion=False,
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -133,7 +144,10 @@ class MultiTaskNet(nn.Module):
         if not predict_bbox:
             del self.bbox_head
         # A zero residual preserves the seeded RGB model's initial predictions and RNG state.
-        self.depth_sv_weight = nn.Parameter(torch.zeros(d4, 2, 1, 1)) if depth_sv_fusion else None
+        self.depth_hue_fusion = depth_hue_fusion
+        channels = 4 if depth_hue_fusion else 2
+        self.depth_sv_weight = (nn.Parameter(torch.zeros(d4, channels, 1, 1))
+                                if depth_sv_fusion or depth_hue_fusion else None)
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
@@ -146,8 +160,9 @@ class MultiTaskNet(nn.Module):
         d = self.up3(d, f2)
         d = self.up4(d, f1)
         if self.depth_sv_weight is not None:
-            sv = F.interpolate(saturation_and_value(x), size=d.shape[-2:], mode="bilinear", align_corners=False)
-            d = d + F.conv2d(sv, self.depth_sv_weight)
+            color = saturation_and_value(x, include_hue=self.depth_hue_fusion)
+            color = F.interpolate(color, size=d.shape[-2:], mode="bilinear", align_corners=False)
+            d = d + F.conv2d(color, self.depth_sv_weight)
         depth = self.depth_head(d)
         depth = F.interpolate(depth, size=(H, W), mode="bilinear", align_corners=False)
         depth = F.softplus(depth)              # depth > 0 (meter)

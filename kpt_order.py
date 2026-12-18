@@ -38,13 +38,16 @@ def canonical_perm(pts):
     return [tl, tr, bl, br]
 
 
+def canonical_keypoint_order(kpts):
+    if len(kpts) != 4 or any(k[2] <= 0 for k in kpts):
+        return list(range(len(kpts)))
+    return canonical_perm([(k[0], k[1]) for k in kpts])
+
+
 def canonicalize(kpts):
     """kpts: list 4 [x, y, v]. Return list baru urutan [TL, TR, BL, BR].
     Jika ada titik tidak visible, kembalikan urutan asli."""
-    if len(kpts) != 4 or any(k[2] <= 0 for k in kpts):
-        return [list(k) for k in kpts]
-    perm = canonical_perm([(k[0], k[1]) for k in kpts])
-    return [list(kpts[j]) for j in perm]
+    return [list(kpts[j]) for j in canonical_keypoint_order(kpts)]
 
 
 def canonicalize_tensor(xy):
