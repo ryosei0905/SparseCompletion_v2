@@ -91,6 +91,11 @@ class MultiTaskNet(nn.Module):
                     min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True
                     ):
         super().__init__()
+        # The default path retains the saved main-only initialization exactly.
+        default_decoder_ch = (256, 128, 64, 32)
+        if (len(decoder_ch) != 4 or any(not isinstance(ch, int) or ch < 4 or ch % 4
+                                        for ch in decoder_ch)):
+            raise ValueError("decoder_ch must contain four positive multiples of four")
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
         self.enc_chs = enc_chs
         self.n_keypoints = n_keypoints
@@ -99,7 +104,7 @@ class MultiTaskNet(nn.Module):
         self.max_depth = max_depth
 
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
-        d1, d2, d3, d4 = decoder_ch
+        d1, d2, d3, d4 = default_decoder_ch
         
         self.up1 = UpBlock(c5, c4, d1)
         self.up2 = UpBlock(d1, c3, d2)
@@ -123,6 +128,17 @@ class MultiTaskNet(nn.Module):
             del self.height_head
         if not predict_bbox:
             del self.bbox_head
+        if tuple(decoder_ch) != default_decoder_ch:
+            # Replace only the depth branch after the shared heads have been
+            # initialized. fork_rng keeps their initialization and the next
+            # random draws identical to the archived main-only control.
+            with torch.random.fork_rng(devices=[]):
+                d1, d2, d3, d4 = decoder_ch
+                self.up1 = UpBlock(c5, c4, d1)
+                self.up2 = UpBlock(d1, c3, d2)
+                self.up3 = UpBlock(d2, c2, d3)
+                self.up4 = UpBlock(d3, c1, d4)
+                self.depth_head = nn.Conv2d(d4, 1, 1)
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
