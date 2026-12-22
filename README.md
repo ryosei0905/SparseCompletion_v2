@@ -38,11 +38,32 @@ CUDAと共有データ、`teacher-training` Conda環境が必要。起動ファ�
 
 ### 結果
 
-**未学習・未評価。** 保存済み対照と4条件の事前照合が通過した。モデルの重み形状・初期値の一致、出力形状、勾配、dilation設定に関する2件の単体・スモークテストが通過した。精度、TFLiteの実行時間、スマートフォンFPSの改善は現時点で主張しない。
+**GT/rawのみ学習・評価完了。** seed 42／43／44の各100エポックを完了し、検証スコアで選ばれたepochは88／69／61。対照の選定epochは72／69／79。両構成とも同じ自前test 1,074枚で評価した。以下は3 seedの平均で、括弧内は新構成−対照。
+
+| 指標 | `main-only`対照 | dilation | 差 |
+| --- | ---: | ---: | ---: |
+| 2中点由来の角度MAE (°) ↓ | 13.534 | 13.722 | +0.188 |
+| 短い中心線を除いた角度MAE (°) ↓ | 11.885 | 12.170 | +0.285 |
+| 2～5 mの画素深度RMSE (m) ↓ | 0.7453 | 0.7277 | −0.0176 |
+| 全距離の画素深度RMSE (m) ↓ | 2.7648 | 2.7763 | +0.0114 |
+| 信号macro F1 ↑ | 0.9057 | 0.8874 | −0.0182 |
+| Green precision / recall / F1 ↑ | 0.9268 / 0.7857 / 0.8487 | 0.9050 / 0.7460 / 0.8174 | −0.0217 / −0.0397 / −0.0313 |
+| Red precision / recall / F1 ↑ | 0.9320 / 0.8354 / 0.8809 | 0.8933 / 0.8272 / 0.8588 | −0.0387 / −0.0082 / −0.0220 |
+| No-Light precision / recall / F1 ↑ | 0.9800 / 0.9951 / 0.9875 | 0.9793 / 0.9930 / 0.9861 | −0.0007 / −0.0021 / −0.0014 |
+
+| seed | 角度MAE: 対照→dilation (°) | 2～5 m RMSE: 対照→dilation (m) | 信号macro F1: 対照→dilation |
+| --- | ---: | ---: | ---: |
+| 42 | 12.607→13.257 | 0.7370→0.7389 | 0.9039→0.8965 |
+| 43 | 14.185→13.855 | 0.7519→0.7406 | 0.9025→0.8797 |
+| 44 | 13.810→14.054 | 0.7471→0.7037 | 0.9107→0.8861 |
+
+検証履歴は各seedとも100エポック、各エポックの重みも100個保存されている。対照・新構成の選定重みはハッシュ照合に通過した。[seed別の全指標と差](reports/depth_dilated_decoder_v1/gt_raw/comparison.csv)・[集計JSON](reports/depth_dilated_decoder_v1/gt_raw/comparison.json)・[新構成のテスト結果](reports/depth_dilated_decoder_v1/gt_raw/test_results.csv)。他の3条件は未学習。
 
 ### 考察
 
-3×3畳み込みの重み数と出力サイズは変わらないため、dilationだけでモデルが小さくなるとは想定しない。深度の参照範囲が広がる一方、細い白線や入口境界の情報が弱まる可能性がある。学習後は2～5 m深度RMSE、距離帯別RMSE、角度MAE、クラス別信号precision／recall／F1を同条件の`main-only`と比較する。速度はTFLiteへ変換した同一端末・同一前処理で判断する。
+2～5 mの画素RMSEは平均1.76 cm改善したが、seed 42では悪化し、改善幅はseed 44に大きく依存する。全距離RMSE、2中点角度と短線除外角度は平均で悪化した。信号macro F1は3 seedすべてで悪化し、Greenの再現率は78.57%から74.60%に低下した。深度デコーダーだけの構造変更でも、共有エンコーダーを通じた学習が他タスクへ影響した可能性があるが、因果は今回の結果だけでは確定しない。
+
+したがって、**3タスクを同時に重視する採用候補にはしない**。dilationは重み数と出力解像度を変えず、TFLite・スマートフォン速度は未計測なので、軽量化の達成も主張しない。入口距離の誤差はこのブランチの保存済み集計に含まれないため、2～5 mの画素RMSEを入口距離精度として読み替えない。チャネル数の削減など、速度改善を直接狙う実験とは分けて扱う。
 
 ## English
 
@@ -71,8 +92,21 @@ Rerun the same command on the same branch to resume. Completed matching conditio
 
 ### Results
 
-**Training and test evaluation are pending.** All four control preflight checks passed. Two unit/smoke tests passed for unchanged weight shapes and initialization, output shape, gradient flow, and dilation settings. No accuracy, TFLite latency, or phone FPS improvement is claimed yet.
+**GT/raw training and evaluation completed; the other three conditions remain pending.** All three seeds completed 100 epochs. Validation selected epochs 88/69/61; the matched controls selected 72/69/79. Both were tested on the same 1,074 in-house images. Values below are three-seed means.
+
+| Metric | `main-only` control | Dilation | Difference |
+| --- | ---: | ---: | ---: |
+| Two-midpoint angle MAE (°) ↓ | 13.534 | 13.722 | +0.188 |
+| 2–5 m pixel depth RMSE (m) ↓ | 0.7453 | 0.7277 | −0.0176 |
+| All-range pixel depth RMSE (m) ↓ | 2.7648 | 2.7763 | +0.0114 |
+| Signal macro F1 ↑ | 0.9057 | 0.8874 | −0.0182 |
+| Green recall ↑ | 0.7857 | 0.7460 | −0.0397 |
+| Red recall ↑ | 0.8354 | 0.8272 | −0.0082 |
+
+All 100 validation records and epoch weights are present for each seed, and the selected control and candidate checkpoints passed hash verification. See the [paired per-seed results](reports/depth_dilated_decoder_v1/gt_raw/comparison.csv), [aggregate report](reports/depth_dilated_decoder_v1/gt_raw/comparison.json), and [candidate test results](reports/depth_dilated_decoder_v1/gt_raw/test_results.csv). TFLite and phone runtime have not been measured.
 
 ### Discussion
 
-The 3×3 weight count and output shapes are unchanged, so dilation alone is not expected to reduce the model size. A wider receptive field may help depth context, while thin markings and entrance boundaries may worsen. Compare near-depth and distance-band RMSE, point-angle MAE, and signal precision/recall/F1 against the matched control. Measure runtime on the same phone after TFLite export.
+Near-depth pixel RMSE improved by 1.76 cm on average, but seed 42 regressed and much of the gain came from seed 44. All-range depth RMSE and midpoint-derived angle MAE worsened on average. Signal macro F1 declined in every seed, including Green recall falling from 78.57% to 74.60%. A change in the depth branch can affect the other tasks through the shared encoder during training, although this experiment does not prove a specific mechanism.
+
+**Do not adopt this candidate as the three-task model.** Dilation did not change parameter shapes or output resolution. No TFLite or phone latency claim is possible yet. The archived metrics do not include crosswalk-entrance distance error; the 2–5 m pixel RMSE must not be presented as entrance-distance accuracy. Test channel reduction separately if the goal is faster inference.
