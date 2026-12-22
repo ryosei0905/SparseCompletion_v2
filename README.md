@@ -49,6 +49,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [軽量深度デコーダーの3段化 / Three-stage lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-decoder-three-stage-v1#実行方法--usage) | `START_DEPTH_DECODER_STAGES.cmd` |
 | [学習時の深度マップ補助 / Dense supervision for entrance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-entrance-dense-supervision-v1#実行方法--usage) | `START_DEPTH_DENSE_SUPERVISION.cmd` |
 | [深度デコーダーの拡張畳み込み / Dilated depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v1#実行方法) | `START_DEPTH_DILATED_DECODER.cmd` |
+| [深度デコーダーのチャネル幅 / Depth-decoder channel width](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-decoder-width-v1#実行方法) | `START_DEPTH_DECODER_WIDTH.cmd` |
 | [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_DEPTH_LIGHTWEIGHT.cmd` |
 | [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_ENCODER_COMPARISON.cmd` |
 | [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_PIPELINE_SCHEDULE.cmd` |
@@ -171,6 +172,12 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
 
 ## 追加実験の評価結果 / Additional experiment results
+
+### 深度デコーダーのチャネル幅 / Depth-decoder channel width
+
+保存済みの`main-only`（4段: 256・128・64・32）に対し、4段を維持して192・96・48・24へ狭めた。GT/raw・各100エポック・3 seed、同じ自前テスト1,074枚の平均では、パラメータが570.4万→489.8万（14.1%減）、2～5 mの画素深度RMSEが0.7453→0.7330 m、信号macro F1が0.9057→0.9077。一方、2中点角度MAEは13.534→14.672°へ**全seedで悪化**した。Green再現率は78.57%→84.13%、Red再現率は83.54%→79.42%。FP32・FP16 TFLiteの容量はそれぞれ21.77→18.69 MiB、10.95→9.41 MiB。FP16の3枚による変換確認では深度出力差の警告があり、全テスト精度と実機速度は未測定。角度を重視する現状ではこの75%幅を採用しない。50%幅とほかの教師条件は未学習。[方法・seed別結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-decoder-width-v1#結果)
+
+Against the saved four-stage `main-only` control, narrowing decoder channels to 192/96/48/24 cut parameters by 14.1%. Across three 100-epoch GT/raw seeds on the same 1,074-image test, 2–5 m pixel RMSE changed from 0.7453 to 0.7330 m and signal macro F1 from 0.9057 to 0.9077, while midpoint-derived angle MAE worsened from 13.534° to 14.672° in every seed. FP32/FP16 TFLite sizes fell from 21.77/10.95 to 18.69/9.41 MiB. FP16 depth drift was flagged on the three-image conversion check; full-test FP16 accuracy and phone latency remain unmeasured. Do not adopt this 75% width for an angle-focused model. The 50% width and other teacher conditions are untrained. [Method and per-seed results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-decoder-width-v1#results)
 
 ### 深度デコーダーの拡張畳み込み / Dilated depth decoder
 
