@@ -1,0 +1,127 @@
+{
+  "branch": "2026-12-22-depth-decoder-width-v1",
+  "run": "depth_decoder_width_v1/width75/gt_raw",
+  "condition": "gt/raw",
+  "seed": 42,
+  "selected_epoch": 74,
+  "checkpoint_sha256": "7c6798e7968d0956af3146693e9cd60a7a4210ac074bda150e54979f5dd9d9ed",
+  "architecture_sha256": "109fb6290915e478fd120fbe501e4cdc2494aa5876d0acede94ea44556154549",
+  "model_options": {
+    "predict_bbox": false,
+    "predict_height": false,
+    "decoder_ch": [
+      192,
+      96,
+      48,
+      24
+    ]
+  },
+  "sample_image_sha256": {
+    "20260526_151847_130_000000_png.rf.2f6290dfbc44608a1633cc93aa8c0003.jpg": "80e5db1f58b0118078a836e40a0284c6f1aaa0d0eb975a538fe728a61855ecb0",
+    "20260610_110959_160_000005_png.rf.cfde2f850af06dd9a690e5e2d692462a.jpg": "452e9a7df586ca03049c91eec929809b577546ae2282053c90846bbb5ef5ee11",
+    "20260610_110045_160_000004_png.rf.fee82a05f0efbe23d226f997913162e8.jpg": "11540dba0d789c7ea8c93de21cd938c7300d57ef9c7f0678e6fcc3d1e73eeb66"
+  },
+  "converter_sha256": "af98553eb5d88b3c3dabdb42a9320263c65a8e7ccac6fab48db0f8ff433f06c7:7e91a9c5bf34974af051f0b5be8b7693f369d524e77e93c4bbe1d563e6cccd49",
+  "export_schema": 1,
+  "input": {
+    "shape": [
+      1,
+      512,
+      256,
+      3
+    ],
+    "dtype": "float32",
+    "color": "RGB",
+    "range": [
+      0,
+      1
+    ]
+  },
+  "outputs": [
+    "depth",
+    "objectness",
+    "keypoints",
+    "light"
+  ],
+  "light_class_order": [
+    "No-Light",
+    "Green",
+    "Red"
+  ],
+  "named_signature": "serving_default",
+  "validation_samples": 3,
+  "formats": {
+    "fp32": {
+      "bytes": 19602228,
+      "sha256": "4efd987a87846c6bfb747cf6ff3d73f74351e7482bfae47a7d590502888d7ed0",
+      "output_shapes": {
+        "depth": [
+          1,
+          512,
+          256,
+          1
+        ],
+        "keypoints": [
+          1,
+          4,
+          4,
+          2
+        ],
+        "light": [
+          1,
+          3
+        ],
+        "objectness": [
+          1,
+          4
+        ]
+      },
+      "fp16_tensor_count": 0,
+      "max_abs_vs_pytorch": {
+        "depth": 0.0006542205810546875,
+        "objectness": 0.00014495849609375,
+        "keypoints": 4.351139068603516e-06,
+        "light": 3.719329833984375e-05
+      },
+      "depth_max_image_p99_abs_vs_pytorch_m": 0.0003643035888671875,
+      "signal_argmax_matches": 3,
+      "depth_drift_exceeds_reference": false
+    },
+    "fp16": {
+      "bytes": 9868572,
+      "sha256": "06f1d5281b6d82e77c152a88382d72b977d6d2c9896657cceebfeb3ecd1d5865",
+      "output_shapes": {
+        "depth": [
+          1,
+          512,
+          256,
+          1
+        ],
+        "keypoints": [
+          1,
+          4,
+          4,
+          2
+        ],
+        "light": [
+          1,
+          3
+        ],
+        "objectness": [
+          1,
+          4
+        ]
+      },
+      "fp16_tensor_count": 210,
+      "max_abs_vs_pytorch": {
+        "depth": 0.4801650047302246,
+        "objectness": 0.07659244537353516,
+        "keypoints": 0.0043634772300720215,
+        "light": 0.01638031005859375
+      },
+      "depth_max_image_p99_abs_vs_pytorch_m": 0.11440059661865232,
+      "signal_argmax_matches": 3,
+      "depth_drift_exceeds_reference": true
+    }
+  }
+}

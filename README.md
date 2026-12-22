@@ -41,15 +41,40 @@ Set-Location 'C:\Users\user\.codex\worktrees\depth-decoder-width-v1\SparseComple
 .\START_DEPTH_DECODER_WIDTH.cmd
 ```
 
-同じコマンドを再実行すると中断位置から再開する。完了済みの同条件・同構成は記録を照合して再利用する。各結果は共有`.local/depth_decoder_width_v1/<profile>/<condition>/`の`test_results.csv`・`comparison.csv`・`comparison.json`に保存する。学習後、選定重みのFP32／FP16 TFLite変換には、このブランチで`.\START_TFLITE.cmd --profile width75 --condition gt/raw`を使用できる。変換と実機速度は別途評価する。
+同じコマンドを再実行すると中断位置から再開する。完了済みの同条件・同構成は記録を照合して再利用する。各結果は共有`.local/depth_decoder_width_v1/<profile>/<condition>/`の`test_results.csv`・`comparison.csv`・`comparison.json`に保存する。選定重みのFP32／FP16 TFLite変換は、共有`.local`を指定して実行する。実機速度は別途評価する。
+
+```powershell
+.\START_TFLITE.cmd --local 'C:\Users\user\src\py\my\SparseCompletion_v2\.local' --profile width75 --condition gt/raw
+```
 
 ### 結果
 
-**未学習。** 2026-12-22時点で、両構成と4教師条件の対照・データ・起動ルートの事前照合、モデルの形状・勾配・初期値の単体テストを完了した。上表のパラメータ数は学習前のモデル定義から計算した値であり、精度や速度の測定値ではない。
+**`width75`のGT/rawのみ学習・評価完了。** seed 42／43／44を各100エポック実行し、検証で選ばれたepochは74／69／61。対照の選定epochは72／69／79。同じ自前test 1,074枚を使った3 seed平均を示す。
+
+| 指標 | `main-only`対照 | `width75` | 変化 |
+| --- | ---: | ---: | ---: |
+| 2中点角度MAE (°) ↓ | 13.534 | 14.672 | +1.138 |
+| 短い中心線を除いた角度MAE (°) ↓ | 11.885 | 12.857 | +0.972 |
+| 2～5 mの画素深度RMSE (m) ↓ | 0.7453 | 0.7330 | −0.0124 |
+| 全距離の画素深度RMSE (m) ↓ | 2.7648 | 2.7616 | −0.0033 |
+| 信号macro F1 ↑ | 0.9057 | 0.9077 | +0.0020 |
+| Green P / R / F1 ↑ | 0.9268 / 0.7857 / 0.8487 | 0.8997 / 0.8413 / 0.8689 | −0.0271 / +0.0556 / +0.0203 |
+| Red P / R / F1 ↑ | 0.9320 / 0.8354 / 0.8809 | 0.9559 / 0.7942 / 0.8671 | +0.0239 / −0.0412 / −0.0138 |
+| No-Light P / R / F1 ↑ | 0.9800 / 0.9951 / 0.9875 | 0.9786 / 0.9954 / 0.9870 | −0.0013 / +0.0004 / −0.0005 |
+
+| seed | 角度MAE: 対照→`width75` (°) | 2～5 m RMSE: 対照→`width75` (m) | 信号macro F1: 対照→`width75` |
+| --- | ---: | ---: | ---: |
+| 42 | 12.607→14.691 | 0.7370→0.7629 | 0.9039→0.9015 |
+| 43 | 14.185→14.323 | 0.7519→0.7251 | 0.9025→0.8994 |
+| 44 | 13.810→15.003 | 0.7471→0.7109 | 0.9107→0.9221 |
+
+各seedの検証記録とエポック重みは100個ずつ保存されている。対照・新構成の選定重みはSHA-256照合を通過した。[seed別比較](reports/depth_decoder_width_v1/width75/gt_raw/comparison.csv)・[集計](reports/depth_decoder_width_v1/width75/gt_raw/comparison.json)・[新構成のテスト結果](reports/depth_decoder_width_v1/width75/gt_raw/test_results.csv)。`width50`とGT/raw以外の3教師条件は未学習。
+
+`width75`のTFLiteは3 seedともFP32／FP16へ変換し、各3枚の検証画像で動作確認した。FP32は21.77→18.69 MiB、FP16は10.95→9.41 MiB（対照→新構成、各seed同じ容量）。ただしFP16の深度出力は、各seedの3枚で最大となる画像内P99のPyTorchとの差が0.082～0.114 mで、変換チェックの警告基準を3 seedとも超えた。これは**3枚の検証画像による変換確認**であり、FP16の全テスト精度やスマートフォン速度は未測定。[変換報告](reports/depth_decoder_width_v1/width75/gt_raw/tflite_seed42_report.json)。
 
 ### 考察
 
-実測結果待ち。4段の幅だけを変更するため、3段化や深さ方向分離畳み込みとは別に、チャネル数の寄与を評価できる。50%幅で近距離深度や他タスクが悪化する可能性がある。重み数が少なくても端末上で速いとは限らないため、採用判断にはTFLiteと実機での計測が必要。
+`width75`はパラメータ数とTFLite容量を約14%減らしたが、2中点角度MAEは平均1.14°増え、**3 seedすべてで悪化**した。近距離深度の改善は平均1.24 cmで、seed 42では悪化した。信号macro F1はほぼ同等だが、Green再現率の向上とRed再現率の低下が同時に生じた。したがって、角度を重視する現状では`width75`を採用しない。`width50`の結果、FP16の全テスト、実機速度はまだ不明であり、それらの改善を予測結果として扱わない。
 
 ## English
 
@@ -74,12 +99,14 @@ Run `START_DEPTH_DECODER_WIDTH.cmd` from this branch's worktree. `--verify` chec
 .\START_DEPTH_DECODER_WIDTH.cmd  # both widths and all four conditions
 ```
 
-Results are written to the shared `.local/depth_decoder_width_v1/<profile>/<condition>/`. After training, `START_TFLITE.cmd --profile width75 --condition gt/raw` can export the selected FP32 and FP16 checkpoints. Phone timing remains a separate measurement.
+Results are written to the shared `.local/depth_decoder_width_v1/<profile>/<condition>/`. For FP32/FP16 export, pass the shared directory explicitly: `START_TFLITE.cmd --local C:\Users\user\src\py\my\SparseCompletion_v2\.local --profile width75 --condition gt/raw`. Phone timing remains a separate measurement.
 
 ### Results
 
-**Training pending.** The model parameter counts above were computed from the architecture before training. Data, controls, routing, initialization, forward/backward shapes and gradients passed preflight checks. No accuracy or latency result is claimed.
+**Only `width75` GT/raw has completed training and evaluation.** Seeds 42/43/44 each finished 100 epochs. Validation selected epochs 74/69/61 (control: 72/69/79). The same 1,074 in-house test images were used. Three-seed means: two-midpoint angle MAE 13.534°→14.672°; 2–5 m pixel depth RMSE 0.7453→0.7330 m; all-range pixel RMSE 2.7648→2.7616 m; signal macro F1 0.9057→0.9077. Green recall rose from 0.7857 to 0.8413, while Red recall fell from 0.8354 to 0.7942. The [per-seed table](reports/depth_decoder_width_v1/width75/gt_raw/comparison.csv) contains all saved metrics. Selected control and candidate checkpoint hashes passed verification. `width50` and the other three teacher conditions are untrained.
+
+All three selected `width75` checkpoints converted to FP32 and FP16 TFLite. Sizes fell from 21.77 to 18.69 MiB (FP32) and 10.95 to 9.41 MiB (FP16). Across three validation images per seed, the largest image-wise P99 FP16 depth difference from PyTorch was 0.082–0.114 m and triggered the conversion drift flag in all seeds. Full-test FP16 accuracy and phone latency have not been measured.
 
 ### Discussion
 
-Pending empirical results. This comparison isolates decoder width while retaining all four stages. The narrower model may lose near-depth or other-task accuracy. Fewer weights alone do not establish a phone speed gain; TFLite and device benchmarks are needed before adoption.
+The narrower decoder cut parameters and TFLite size by about 14%, but the point-derived angle MAE worsened by 1.14° on average and in every seed. Near-depth RMSE improved by 1.24 cm on average, with seed 42 regressing. Signal macro F1 was nearly unchanged; the gain in Green recall came with lower Red recall. Do not adopt `width75` when crosswalk angle is a primary target. No conclusion is available for `width50`, full-test FP16 accuracy, or phone latency.
