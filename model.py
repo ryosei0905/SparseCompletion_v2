@@ -61,11 +61,14 @@ def build_encoder(encoder_name, pretrained=True, in_chans=3):
 # ------------------------------------------------------------
 class UpBlock(nn.Module):
     
-    def __init__(self, in_ch, skip_ch, out_ch):
+    def __init__(self, in_ch, skip_ch, out_ch, dilation=1):
         super().__init__()
+        if not isinstance(dilation, int) or dilation < 1:
+            raise ValueError("UpBlock dilation must be a positive integer")
         self.reduce = nn.Conv2d(in_ch, out_ch, 1)
         self.conv = nn.Sequential(
-            nn.Conv2d(out_ch + skip_ch, out_ch, 3, padding=1, bias=False),
+            nn.Conv2d(out_ch + skip_ch, out_ch, 3, padding=dilation,
+                      dilation=dilation, bias=False),
             nn.GroupNorm(num_groups=4, num_channels=out_ch), 
             nn.LeakyReLU(inplace=True),
             
@@ -88,9 +91,13 @@ class UpBlock(nn.Module):
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True
+                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
+                    decoder_dilation=(1, 1, 1, 1)
                     ):
         super().__init__()
+        if (len(decoder_dilation) != 4 or
+                any(not isinstance(rate, int) or rate < 1 for rate in decoder_dilation)):
+            raise ValueError("decoder_dilation must contain four positive integers")
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
         self.enc_chs = enc_chs
         self.n_keypoints = n_keypoints
@@ -101,10 +108,10 @@ class MultiTaskNet(nn.Module):
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
         d1, d2, d3, d4 = decoder_ch
         
-        self.up1 = UpBlock(c5, c4, d1)
-        self.up2 = UpBlock(d1, c3, d2)
-        self.up3 = UpBlock(d2, c2, d3)
-        self.up4 = UpBlock(d3, c1, d4)
+        self.up1 = UpBlock(c5, c4, d1, decoder_dilation[0])
+        self.up2 = UpBlock(d1, c3, d2, decoder_dilation[1])
+        self.up3 = UpBlock(d2, c2, d3, decoder_dilation[2])
+        self.up4 = UpBlock(d3, c1, d4, decoder_dilation[3])
         self.depth_head = nn.Conv2d(d4, 1, 1)
 
         self.gap = nn.AdaptiveAvgPool2d(1)
