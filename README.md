@@ -48,6 +48,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [入口距離を直接回帰する統合モデル / Integrated entrance-distance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-16-integrated-depth-entrance-regression-v1#学習手順--usage) | `START_INTEGRATED_ENTRANCE.cmd` |
 | [軽量深度デコーダーの3段化 / Three-stage lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-decoder-three-stage-v1#実行方法--usage) | `START_DEPTH_DECODER_STAGES.cmd` |
 | [学習時の深度マップ補助 / Dense supervision for entrance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-entrance-dense-supervision-v1#実行方法--usage) | `START_DEPTH_DENSE_SUPERVISION.cmd` |
+| [深度デコーダーの拡張畳み込み / Dilated depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v1#実行方法) | `START_DEPTH_DILATED_DECODER.cmd` |
 | [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_DEPTH_LIGHTWEIGHT.cmd` |
 | [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_ENCODER_COMPARISON.cmd` |
 | [学習順序 / Task schedule](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-pipeline-schedule-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_PIPELINE_SCHEDULE.cmd` |
@@ -170,6 +171,12 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
 
 ## 追加実験の評価結果 / Additional experiment results
+
+### 深度デコーダーの拡張畳み込み / Dilated depth decoder
+
+`main-only`のEfficientNet-B0と4段深度デコーダーを対照に、最初の2段の3×3畳み込み各1層だけをdilation 2にした。GT/raw・各100エポック・seed 42/43/44、自前テスト1,074枚の平均では、2～5 mの画素深度RMSEが0.7453→0.7277 mと1.76 cm改善した。一方、2中点角度MAEは13.534→13.722°、全距離の画素深度RMSEは2.7648→2.7763 m、信号macro F1は0.9057→0.8874に悪化した。近距離深度は1 seedで悪化し、信号F1は3 seedすべてで悪化した。パラメータ数は変わらず、TFLite・実機速度と入口距離誤差は未測定。3タスクの採用候補にはしない。ほかの3教師条件は未学習。 [実験方法・seed別結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v1#結果)
+
+Changing only one 3×3 convolution in each of the first two depth-decoder stages to dilation 2 reduced 2–5 m pixel RMSE from 0.7453 to 0.7277 m against the matched `main-only` control. Across three GT/raw 100-epoch seeds and 1,074 held-out images, midpoint angle MAE increased from 13.534° to 13.722°, all-range pixel RMSE from 2.7648 to 2.7763 m, and signal macro F1 fell from 0.9057 to 0.8874. One seed regressed in near-depth error and all three regressed in signal F1. Parameter count is unchanged; TFLite/phone speed and entrance-distance error were not measured. Do not adopt it for the joint model. The other three teacher conditions remain untrained. [Method and per-seed results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v1#results)
 
 ### RGBとHSVの比較 / RGB versus HSV input
 
