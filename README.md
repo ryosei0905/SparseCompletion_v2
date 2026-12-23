@@ -49,6 +49,7 @@ if ($LASTEXITCODE -eq 0) { .\START_FINAL_BASELINE.cmd --verify --condition gt/ra
 | [軽量深度デコーダーの3段化 / Three-stage lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-decoder-three-stage-v1#実行方法--usage) | `START_DEPTH_DECODER_STAGES.cmd` |
 | [学習時の深度マップ補助 / Dense supervision for entrance regression](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-depth-entrance-dense-supervision-v1#実行方法--usage) | `START_DEPTH_DENSE_SUPERVISION.cmd` |
 | [深度デコーダーの拡張畳み込み / Dilated depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v1#実行方法) | `START_DEPTH_DILATED_DECODER.cmd` |
+| [深度デコーダー後半の拡張畳み込み / Later-stage dilated depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v2#実行方法) | `START_DEPTH_DILATED_DECODER.cmd` |
 | [深度デコーダーのチャネル幅 / Depth-decoder channel width](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-decoder-width-v1#実行方法) | `START_DEPTH_DECODER_WIDTH.cmd` |
 | [軽量深度デコーダーの後半幅 / Selective width of the lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-23-depth-lightweight-selective-width-v1#結果) | `START_DEPTH_LIGHTWEIGHT_SELECTIVE_WIDTH.cmd` |
 | [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#学習手順と参照記録--training-instructions-and-reference-experiments) | `START_DEPTH_LIGHTWEIGHT.cmd` |
@@ -192,6 +193,12 @@ Against matched main-only and four-stage lightweight controls, only the final tw
 
 Changing only one 3×3 convolution in each of the first two depth-decoder stages to dilation 2 reduced 2–5 m pixel RMSE from 0.7453 to 0.7277 m against the matched `main-only` control. Across three GT/raw 100-epoch seeds and 1,074 held-out images, midpoint angle MAE increased from 13.534° to 13.722°, all-range pixel RMSE from 2.7648 to 2.7763 m, and signal macro F1 fell from 0.9057 to 0.8874. One seed regressed in near-depth error and all three regressed in signal F1. Parameter count is unchanged; TFLite/phone speed and entrance-distance error were not measured. Do not adopt it for the joint model. The other three teacher conditions remain untrained. [Method and per-seed results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v1#results)
 
+### 深度デコーダー後半の拡張畳み込み / Later-stage dilated depth decoder
+
+V1と変更位置だけを替え、`up3`・`up4`の最初の3×3畳み込みをdilation 2にした。`main-only`と同じGT/raw・100エポック×3 seed・test 1,074枚では、2～5 m画素深度RMSEが0.7453→0.7138 mへ3.16 cm改善し、V1の0.7277 mも上回った。一方、2中点角度MAEは13.534→15.070°、全距離RMSEは2.7648→2.8261 m、信号macro F1は0.9057→0.8974に悪化。Green再現率も0.7857→0.7143へ低下した。近距離深度は全seedで改善したが、角度はseed 43で大きく悪化したため、3タスクの採用候補にはしない。入口距離、TFLite・実機速度は未評価。他の3教師条件は未学習。 [seed別結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v2#結果)
+
+Moving dilation 2 from V1's `up1`/`up2` to the first 3×3 convolution of `up3`/`up4` reduced 2–5 m pixel RMSE from 0.7453 to 0.7138 m against matched main-only, also improving on V1's 0.7277 m. Across three GT/raw 100-epoch seeds and the same 1,074-image test, midpoint angle MAE rose from 13.534° to 15.070°, all-range RMSE from 2.7648 to 2.8261 m, and signal macro F1 fell from 0.9057 to 0.8974. Green recall fell from 0.7857 to 0.7143. All seeds improved in near-depth RMSE, but seed 43 regressed markedly in angle. Do not adopt for the joint model. Entrance distance, TFLite and phone speed remain unmeasured; other teacher conditions are untrained. [Per-seed results](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v2#results)
+
 ### RGBとHSVの比較 / RGB versus HSV input
 
 bbox・高さなしの `main-only` を対照に、入力をHSVへ変更。GT/raw・各100エポック・3 seed、自前テスト1,074枚で、2〜5 mの画素RMSEは0.7453→0.7705 m、2中点角度MAEは13.534→15.807°、信号macro F1は0.9057→0.7004となり、いずれも全seedで悪化した。Green F1は0.8487→0.4706。正解位置から読む2〜5 mの入口MAEは0.7424→0.7495 m（227箇所、改善1/3 seed）。今回の比較ではRGBを採用する。 [クラス別・seed別の結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-17-input-color-space-hsv-v1#結果)
@@ -252,6 +259,8 @@ The table contains three-seed GT/raw means on the 1,074-image final test set. Ot
 | [近距離深度の重み付け / Near-range depth weighting](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-08-depth-near-range-v1#結果) | near-2x | 13.210 | — | 0.6947 | 0.9022 |
 | [入口の局所深度損失 / Local entrance-depth loss](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-entrance-loss-v1#結果) | entrance-only | 13.826 | — | 0.7197 | 0.9006 |
 | [軽量深度デコーダー / Lightweight depth decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-09-depth-lightweight-v1#結果) | lightweight | 13.981 | — | 0.7404 | 0.8911 |
+| [深度デコーダー前半の拡張畳み込み / Early-stage dilation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v1#結果) | up1/up2 | 13.722 | — | 0.7277 | 0.8874 |
+| [深度デコーダー後半の拡張畳み込み / Later-stage dilation](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-22-depth-dilated-decoder-v2#結果) | up3/up4 | 15.070 | — | 0.7138 | 0.8974 |
 | [軽量深度デコーダーの後半幅 / Selective width of lightweight decoder](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-23-depth-lightweight-selective-width-v1#結果) | selective-width | 14.418 | — | 0.7499 | 0.8813 |
 | [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobilenetv2_100 | 14.677 | — | 0.7203 | 0.8615 |
 | [モバイル向けエンコーダー / Mobile encoders](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-10-encoder-comparison-v1#結果) | mobilenetv3_small_100 | 17.675 | — | 0.7797 | 0.6897 |
