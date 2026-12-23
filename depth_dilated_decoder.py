@@ -1,4 +1,4 @@
-"""Compare low-resolution decoder dilation with the saved main-only control."""
+"""Compare high-resolution decoder dilation with the saved main-only control."""
 
 import argparse
 from hashlib import sha256
@@ -16,11 +16,11 @@ import final_baseline as baseline
 
 CONTROL_REVISION = "57c016717df9aafce6180e0125f1aec019af6d0b"
 CONTROL_RUN = "auxiliary_task_ablation_v1/main-only"
-EXPERIMENT = "depth_dilated_decoder_v1"
+EXPERIMENT = "depth_dilated_decoder_v2"
 CONTROL_OPTIONS = {"predict_bbox": False, "predict_height": False}
-# Apply rate 2 only to the first 3x3 convolution in the two coarsest up-blocks.
+# Apply rate 2 only to the first 3x3 convolution in the two finest up-blocks.
 # Every up-block retains stride 1, its skip connection, and its output size.
-CANDIDATE_OPTIONS = {**CONTROL_OPTIONS, "decoder_dilation": [2, 2, 1, 1]}
+CANDIDATE_OPTIONS = {**CONTROL_OPTIONS, "decoder_dilation": [1, 1, 2, 2]}
 COMPARE_METRICS = (*COMPARISON_METRICS, "5-10m_RMSE", "10-20m_RMSE")
 
 
@@ -93,7 +93,7 @@ def write_comparison(output, control, candidate, condition, reference_hash, cont
     baseline.write_json(output / "comparison.json", dict(
         condition=condition, control=CONTROL_RUN,
         decoder_dilation=CANDIDATE_OPTIONS["decoder_dilation"],
-        dilation_scope="first 3x3 convolution of up1 and up2; stride 1 throughout",
+        dilation_scope="first 3x3 convolution of up3 and up4; stride 1 throughout",
         delta="dilation_minus_control", dataset_id=baseline.DATASET_ID,
         test_images=baseline.SPLIT_SIZES["test"], reference_lock_sha256=reference_hash,
         control_selection_sha256=control_hash, metrics=summary,

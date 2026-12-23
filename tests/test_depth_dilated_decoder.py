@@ -8,16 +8,16 @@ from model import MultiTaskNet
 
 
 class DepthDilatedDecoderTest(unittest.TestCase):
-    def test_dilation_changes_only_the_first_convolution_of_coarse_blocks(self):
+    def test_dilation_changes_only_the_first_convolution_of_fine_blocks(self):
         torch.manual_seed(42)
         control = MultiTaskNet(pretrained=False, predict_bbox=False, predict_height=False)
         torch.manual_seed(42)
         dilated = MultiTaskNet(pretrained=False, predict_bbox=False, predict_height=False,
-                               decoder_dilation=[2, 2, 1, 1])
+                               decoder_dilation=[1, 1, 2, 2])
         self.assertEqual(control.state_dict().keys(), dilated.state_dict().keys())
         for name, original in control.state_dict().items():
             self.assertTrue(torch.equal(original, dilated.state_dict()[name]), name)
-        for stage, rate in enumerate((2, 2, 1, 1), 1):
+        for stage, rate in enumerate((1, 1, 2, 2), 1):
             block = getattr(dilated, f"up{stage}")
             self.assertEqual(block.conv[0].dilation, (rate, rate))
             self.assertEqual(block.conv[0].padding, (rate, rate))
@@ -34,9 +34,9 @@ class DepthDilatedDecoderTest(unittest.TestCase):
         self.assertEqual(out["light"].shape, (1, 3))
         self.assertTrue(all(torch.isfinite(t).all() for t in out.values()))
         (out["depth"].mean() + out["light"].square().mean()).backward()
-        self.assertIsNotNone(dilated.up1.conv[0].weight.grad)
-        self.assertTrue(torch.isfinite(dilated.up1.conv[0].weight.grad).all())
-        self.assertGreater(dilated.up1.conv[0].weight.grad.abs().sum().item(), 0)
+        self.assertIsNotNone(dilated.up3.conv[0].weight.grad)
+        self.assertTrue(torch.isfinite(dilated.up3.conv[0].weight.grad).all())
+        self.assertGreater(dilated.up3.conv[0].weight.grad.abs().sum().item(), 0)
 
     def test_invalid_rates_are_rejected(self):
         for rates in ([2, 1], [2, 0, 1, 1], [2, 1.5, 1, 1]):
