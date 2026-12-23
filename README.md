@@ -30,11 +30,24 @@ Branch: `2026-12-23-depth-lightweight-final-conv-v1`
 
 ### 結果
 
-未学習。事前確認ではパラメータ数は`main-only` 5,704,228、今回 5,696,324（0.14%減）。変更した畳み込み単体は9,216→1,312パラメータ。実際の推論時間、TFLite容量・精度、3タスクの精度は未評価。
+**GT/rawのみ学習・評価完了。** seed 42／43／44は各100エポックを完了し、検証スコアで選ばれたepochは74／75／66。同条件の`main-only`と同じ自前test 1,074枚で評価した。以下は3 seed平均。
+
+| 指標 | `main-only` | 最終段の一層だけ軽量化 | 差 |
+| --- | ---: | ---: | ---: |
+| パラメータ数 ↓ | 5,704,228 | 5,696,324 | −7,904（−0.14%） |
+| 2中点角度MAE (°) ↓ | 13.534 | 13.745 | +0.211 |
+| 短い中心線を除いた角度MAE (°) ↓ | 11.885 | 12.119 | +0.234 |
+| 2～5 m画素深度RMSE (m) ↓ | 0.7453 | 0.7284 | −0.0170 |
+| 全距離画素深度RMSE (m) ↓ | 2.7648 | 2.7550 | −0.0099 |
+| 信号macro F1 ↑ | 0.9057 | 0.8941 | −0.0116 |
+| Green precision / recall / F1 ↑ | 0.9268 / 0.7857 / 0.8487 | 0.9388 / 0.7302 / 0.8214 | +0.0120 / −0.0556 / −0.0273 |
+| Red・No-Light→Green誤判定（3 seed合計）↓ | 8 | 6 | −2 |
+
+近距離RMSEは3 seedすべて改善（対照0.7370／0.7519／0.7471 m、今回0.7321／0.7389／0.7141 m）。角度は12.607／14.185／13.810°から12.767／13.863／14.606°へ変化し、seed 44では悪化した。信号macro F1は全seedで低下した。100エポック分の各seedの履歴・重み、選定epochと評価用重みのSHA-256、testの分割・件数、ソースハッシュを確認した。[seed別比較](reports/depth_lightweight_final_conv_v1/gt_raw/comparison.csv)・[集計](reports/depth_lightweight_final_conv_v1/gt_raw/comparison.json)・[クラス別テスト結果](reports/depth_lightweight_final_conv_v1/gt_raw/test_results.csv)。他の3教師条件は未学習。入口距離誤差、TFLite精度・容量、実機速度は未評価。
 
 ### 考察
 
-パラメータ数の削減は小さいが、高解像度側で各画素に適用される演算を減らす狙いである。信号・角度・深度の精度を維持できるか、実機で速くなるかは、今後の測定で判断する。
+近距離深度は1.70 cm改善し、角度悪化は0.21°、信号macro F1の低下は0.0116に収まった。ただしGreen再現率は5.56ポイント低下した。赤・無点灯をGreenとする誤判定は減った一方、実際のGreenを見逃す例は増えており、用途に応じた採否判断が必要。重み数の削減は0.14%だけで、目的は高解像度層の演算削減である。TFLite変換後の精度と実機処理時間を測定するまで、スマホ向け軽量化の成功とは判断しない。
 
 ## English
 
@@ -55,8 +68,8 @@ Run the commands above from this branch's worktree. `--verify` checks prerequisi
 
 ### Results
 
-Not trained. Verified parameter count: main-only 5,704,228; candidate 5,696,324 (0.14% fewer). The changed convolution alone has 9,216 versus 1,312 parameters. TFLite behavior, phone latency and task accuracy remain unmeasured.
+**GT/raw training and evaluation completed; the other three conditions remain untrained.** Seeds 42/43/44 completed 100 epochs each; validation selected epochs 74/75/66. On the same 1,074-image test, three-seed means changed from main-only to the candidate as follows: two-midpoint angle MAE **13.534→13.745°**, 2–5 m pixel depth RMSE **0.7453→0.7284 m**, all-range RMSE **2.7648→2.7550 m**, and signal macro F1 **0.9057→0.8941**. Green precision rose **0.9268→0.9388**, while recall fell **0.7857→0.7302**. False Green predictions from Red or No-Light totaled **8→6** across seeds. Parameters were **5,704,228→5,696,324** (−0.14%). All three seeds improved near-depth RMSE, but all three lost signal macro F1. Epoch records, selected and evaluation checkpoint hashes, test split and source hashes passed verification. See the [paired comparison](reports/depth_lightweight_final_conv_v1/gt_raw/comparison.csv) and [class-wise test results](reports/depth_lightweight_final_conv_v1/gt_raw/test_results.csv). Entrance-distance error, TFLite behavior and phone speed remain unmeasured.
 
 ### Discussion
 
-The parameter saving is small, but the replacement targets computation on a relatively high-resolution feature map. Accuracy and real device latency must be measured before adoption.
+Near-depth RMSE improved by 1.70 cm, while angle MAE worsened by 0.21° and macro F1 by 0.0116. Fewer Red/No-Light images were misclassified as Green, but more true Green images were missed. This trade-off needs a use-specific decision. Parameter reduction is only 0.14%; the intended benefit is fewer operations on a high-resolution feature map. Adoption depends on full-test TFLite accuracy and measured device latency.

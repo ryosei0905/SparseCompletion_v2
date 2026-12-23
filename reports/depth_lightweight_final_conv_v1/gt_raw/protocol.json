@@ -1,0 +1,62 @@
+{
+  "dataset": {
+    "dataset_id": "capture_annotation_2026-12-01_final",
+    "csv_sha256": "9e0735f845e4b2914b9a610b3ba34deed1f1873360019dcb8263526c2f675886",
+    "coco_sha256": "18a382f18e8ae34ad85f0012a9d47a2a0c0f846fba2f2658bb5bc39e79cc461d",
+    "counts": {
+      "train": {
+        "No-Light": 3295,
+        "Red": 282,
+        "Green": 150
+      },
+      "val": {
+        "No-Light": 467,
+        "Red": 40,
+        "Green": 21
+      },
+      "test": {
+        "No-Light": 951,
+        "Red": 81,
+        "Green": 42
+      }
+    }
+  },
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "epochs": 100,
+  "precision": "FP32",
+  "batch_size": 32,
+  "effective_csv_sha256": "5d478134256bc38da946734759a04815aee65e89fd398bc550eccb22626946b4",
+  "source_sha256": {
+    "final_baseline.py": "31bc0f351eb80ede02b22b467a08757e3612670d8fd1b4acc32fe8673ffe4ffe",
+    "train_v3.py": "33864c9a80b84fe60d388d0b235f395c9a0081419141b5dd539b8ff96eeb9485",
+    "evaluate_v3.py": "49e6b9bbec081e973c7a4e3c19e5f0505fa6701dde660b95c468768dd7da2977",
+    "evaluate.py": "02d4043b27fba9da078368de49dcf5d0c772573dd2cecd7fe2850e56c115c8f1",
+    "dataset.py": "2e4dec9c031dc145412f82484452cd8ad8dea4172b8bc1682df97d66f5fb55aa",
+    "model.py": "19ea698ce6ae87facc27a550a44ec2a6796a491619eea95fc12c5a98fa3f7b86",
+    "train.py": "b08d20fed0d2167a1464106e3a507b1d3db378a4a83280432e650b1f2e146ff7",
+    "loss.py": "b306385c504b1d8535ef4c01813c6eb80728a5d2b5651e139b75a57a7bf2049e",
+    "box_ops.py": "ddc34c28eb244df2f8b3f15e653a1bfeaadf109a391cb4a6cc460d3ff618e580",
+    "kpt_order.py": "6610a0cd7f01e3f1ce633b6bf9378bc20d0e7a1dbb5fceea5cfe8d2f06fa40dd",
+    "local_runtime.py": "c93c5cae4db91ca1790d64a8fb2132b525b13d1338f52358162b2ac8ddfbd85f",
+    "train_teacher_only.py": "597ac662d7f0fc722146c52fc126343790caf99c2b6c141a3dc822496d93465f",
+    "make_teacher_v3.py": "747efbf43b483b1afd5616c63d8f0daee0047b9599b7106b5c6a90c8c7cd5b1e",
+    "aux_ablation.py": "f58a63b3c09917919ab89cd96064ae627d8f5e330299ec854bcf83fad1c9429c",
+    "depth_lightweight_final_conv.py": "7811dbdefdc003718a16c82532d2d44aabb81df4fbf56ee5008763b3a8c22262"
+  },
+  "torch_version": "2.5.1",
+  "depth_source": "gt",
+  "kpt_order": "raw",
+  "model_options": {
+    "predict_bbox": false,
+    "predict_height": false,
+    "separable_last": true
+  },
+  "import_commit": "d08ee487fca43cc28801ad8d7486b9f16b4100bb",
+  "reference_lock_sha256": "14fa9ab4043e989fa19abfb4cab2e59df134edcfc25097e82c778d946a843fec",
+  "control_selection_sha256": "ee1db4c2440cd1c54472e9828d5a2942bf741391d029dfb1a1327544acf85325",
+  "teacher_coverage_sha256": null
+}

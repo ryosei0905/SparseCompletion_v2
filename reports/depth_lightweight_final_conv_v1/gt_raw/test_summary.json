@@ -1,0 +1,36 @@
+{
+  "dataset_id": "capture_annotation_2026-12-01_final",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "test_images": 1074,
+  "selected_epochs": {
+    "42": 74,
+    "43": 75,
+    "44": 66
+  },
+  "test_mean": {
+    "RMSE": 2.754962810775939,
+    "0-5m_RMSE": 0.7464705943718724,
+    "2-5m_RMSE": 0.7283644564844366,
+    "light_acc": 0.9720670391061452,
+    "light_No-Light_precision": 0.9746449689891531,
+    "light_No-Light_recall": 0.9964949176305643,
+    "light_No-Light_f1": 0.985444949458601,
+    "light_Green_precision": 0.9387626262626263,
+    "light_Green_recall": 0.7301587301587302,
+    "light_Green_f1": 0.8213813813813814,
+    "light_Red_precision": 0.9529126411479353,
+    "light_Red_recall": 0.8106995884773662,
+    "light_Red_f1": 0.875446364579101,
+    "light_macro_f1": 0.8940908984730278,
+    "point_angle_mae_deg": 13.74546869454291,
+    "point_angle_nonshort_mae_deg": 12.119023042358284,
+    "kpt_px_canon": 47.42187891257224,
+    "objectness_precision": 0.9397470603244836,
+    "objectness_recall": 0.8837998303647159,
+    "objectness_f1": 0.9108485159368344
+  }
+}

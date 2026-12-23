@@ -1,0 +1,132 @@
+{
+  "condition": "gt/raw",
+  "control": "auxiliary_task_ablation_v1/main-only",
+  "change": "up4 second 3x3 convolution replaced by depthwise 3x3 plus pointwise 1x1",
+  "delta": "candidate_minus_control",
+  "dataset_id": "capture_annotation_2026-12-01_final",
+  "test_images": 1074,
+  "reference_lock_sha256": "14fa9ab4043e989fa19abfb4cab2e59df134edcfc25097e82c778d946a843fec",
+  "control_selection_sha256": "ee1db4c2440cd1c54472e9828d5a2942bf741391d029dfb1a1327544acf85325",
+  "metrics": {
+    "point_angle_mae_deg": {
+      "control": 13.53396930646047,
+      "candidate": 13.74546869454291,
+      "paired_delta_mean": 0.21149938808243837,
+      "paired_delta_sd": 0.5604982280479033
+    },
+    "2-5m_RMSE": {
+      "control": 0.7453327796053478,
+      "candidate": 0.7283644564844366,
+      "paired_delta_mean": -0.016968323120911195,
+      "paired_delta_sd": 0.014479635213108018
+    },
+    "light_macro_f1": {
+      "control": 0.9056776641336773,
+      "candidate": 0.8940908984730278,
+      "paired_delta_mean": -0.01158676566064957,
+      "paired_delta_sd": 0.005840673592716783
+    },
+    "RMSE": {
+      "control": 2.7648489711115927,
+      "candidate": 2.754962810775939,
+      "paired_delta_mean": -0.009886160335653335,
+      "paired_delta_sd": 0.03410796666971281
+    },
+    "0-5m_RMSE": {
+      "control": 0.7644686788093714,
+      "candidate": 0.7464705943718724,
+      "paired_delta_mean": -0.017998084437499024,
+      "paired_delta_sd": 0.016985729268076406
+    },
+    "point_angle_nonshort_mae_deg": {
+      "control": 11.884736598589516,
+      "candidate": 12.119023042358284,
+      "paired_delta_mean": 0.2342864437687696,
+      "paired_delta_sd": 0.5715009063575968
+    },
+    "kpt_px_canon": {
+      "control": 47.46248560481602,
+      "candidate": 47.42187891257224,
+      "paired_delta_mean": -0.04060669224377733,
+      "paired_delta_sd": 1.2259275961888738
+    },
+    "light_acc": {
+      "control": 0.9748603351955307,
+      "candidate": 0.9720670391061452,
+      "paired_delta_mean": -0.0027932960893854255,
+      "paired_delta_sd": 0.0009310986964618517
+    },
+    "objectness_f1": {
+      "control": 0.9075995209631538,
+      "candidate": 0.9108485159368344,
+      "paired_delta_mean": 0.0032489949736805857,
+      "paired_delta_sd": 0.008772326605693992
+    },
+    "light_No-Light_precision": {
+      "control": 0.9799907669560333,
+      "candidate": 0.9746449689891531,
+      "paired_delta_mean": -0.005345797966880135,
+      "paired_delta_sd": 0.006502931710249383
+    },
+    "light_No-Light_recall": {
+      "control": 0.9950928846827901,
+      "candidate": 0.9964949176305643,
+      "paired_delta_mean": 0.001402032947774264,
+      "paired_delta_sd": 0.003380179025935119
+    },
+    "light_No-Light_f1": {
+      "control": 0.9874781849912739,
+      "candidate": 0.985444949458601,
+      "paired_delta_mean": -0.0020332355326729834,
+      "paired_delta_sd": 0.001813774234488047
+    },
+    "light_Green_precision": {
+      "control": 0.9267857142857143,
+      "candidate": 0.9387626262626263,
+      "paired_delta_mean": 0.011976911976912011,
+      "paired_delta_sd": 0.02401904645781166
+    },
+    "light_Green_recall": {
+      "control": 0.7857142857142857,
+      "candidate": 0.7301587301587302,
+      "paired_delta_mean": -0.055555555555555504,
+      "paired_delta_sd": 0.07273929674533076
+    },
+    "light_Green_f1": {
+      "control": 0.8486674828138242,
+      "candidate": 0.8213813813813814,
+      "paired_delta_mean": -0.02728610143244285,
+      "paired_delta_sd": 0.0374472583029804
+    },
+    "light_Red_precision": {
+      "control": 0.9320156555772994,
+      "candidate": 0.9529126411479353,
+      "paired_delta_mean": 0.02089698557063587,
+      "paired_delta_sd": 0.06492946875746447
+    },
+    "light_Red_recall": {
+      "control": 0.8353909465020576,
+      "candidate": 0.8106995884773662,
+      "paired_delta_mean": -0.024691358024691357,
+      "paired_delta_sd": 0.012345679012345623
+    },
+    "light_Red_f1": {
+      "control": 0.8808873245959339,
+      "candidate": 0.875446364579101,
+      "paired_delta_mean": -0.005440960016832881,
+      "paired_delta_sd": 0.024503198733385495
+    },
+    "5-10m_RMSE": {
+      "control": 1.8977996107956254,
+      "candidate": 1.9234546686572958,
+      "paired_delta_mean": 0.0256550578616704,
+      "paired_delta_sd": 0.05808766024453301
+    },
+    "10-20m_RMSE": {
+      "control": 5.3659486036635435,
+      "candidate": 5.34085639165995,
+      "paired_delta_mean": -0.025092212003593833,
+      "paired_delta_sd": 0.12134651786607982
+    }
+  }
+}
