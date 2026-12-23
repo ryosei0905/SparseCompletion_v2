@@ -30,11 +30,24 @@ CUDA、共有データ、`teacher-training`環境が必要。以下は**この�
 
 ### 結果
 
-未学習。事前確認では、モデルのパラメータ数は`main-only` 5,704,228、全4段軽量型 3,941,668、今回の前半2段軽量型 4,044,324（基準から29.1%減）だった。これはモデルの大きさだけの確認であり、精度・TFLite容量・実機速度の結果ではない。
+**GT/rawのみ学習・評価完了。** seed 42・43・44は各100エポックを完了。検証スコアで選んだepochは78・78・34で、同条件の`main-only`と同じ自前test 1,074枚で評価した。表は3 seed平均。全4段軽量型は保存済みの同条件結果を再利用した。
+
+| 指標 | `main-only` | 全4段軽量型 | 前半2段軽量型 |
+| --- | ---: | ---: | ---: |
+| パラメータ数 ↓ | 5,704,228 | **3,941,668** | 4,044,324 |
+| 2中点角度MAE (°) ↓ | **13.534** | 13.981 | 15.183 |
+| 2～5 m画素深度RMSE (m) ↓ | 0.7453 | 0.7404 | **0.7390** |
+| 2～5 m入口距離MAE (m) ↓ | 1.3907 | **1.2698** | 1.2747 |
+| 全距離画素深度RMSE (m) ↓ | **2.7648** | 2.7847 | 2.8335 |
+| 信号macro F1 ↑ | **0.9057** | 0.8911 | 0.8824 |
+| Green precision / recall / F1 ↑ | 0.9268 / 0.7857 / 0.8487 | 0.9120 / 0.7381 / 0.8158 | 0.8566 / 0.7540 / 0.8013 |
+| Red・No-Light→Green誤判定（3 seed合計）↓ | 8 | 9 | 16 |
+
+前半2段軽量型のseed別角度MAEは12.768／13.973／18.807°。seed 44の悪化が大きい。2～5 m RMSEは0.7431／0.7433／0.7308 m、信号macro F1は0.9015／0.8828／0.8630。全seedで100エポック分の履歴・重みがあり、選定epochと評価用重みのSHA-256、test分割・件数、ソースハッシュを照合した。[main-onlyとのseed別比較](reports/depth_lightweight_hybrid_v1/gt_raw/comparison.csv)・[全4段軽量型との比較](reports/depth_lightweight_hybrid_v1/gt_raw/against-lightweight/comparison.csv)・[クラス別テスト結果](reports/depth_lightweight_hybrid_v1/gt_raw/test_results.csv)。他の3教師条件、TFLite、実機速度は未評価。
 
 ### 考察
 
-前半2段の置換でパラメータ数は大きく減るが、全4段軽量型との差は102,656個である。後半を従来型に戻すことで角度や信号が回復するかは、学習と同条件テストで確かめる必要がある。全4段軽量型の保存記録がない条件では、同モデルとの実測比較は保留する。
+後半を従来型に戻しても、全4段軽量型から角度MAEは1.20°、信号macro F1は0.0086悪化した。近距離深度RMSEは0.0014 m改善したが、入口距離MAEはほぼ同等。パラメータは全4段軽量型より102,656個（2.6%）多い。`main-only`に対しても角度と信号が悪化し、Red・No-Light→Green誤判定が倍増したため、現時点で採用しない。後半2段を従来型にしただけで角度や信号が回復するという仮説は、この結果では支持されない。実機速度は未測定であり、パラメータ数から速度向上は断定しない。
 
 ## English
 
@@ -55,8 +68,8 @@ Run the commands above from this branch's worktree. `--verify` checks prerequisi
 
 ### Results
 
-Not trained. Parameter counts verified before training: main-only 5,704,228; fully lightweight 3,941,668; proposed hybrid 4,044,324 (29.1% fewer than main-only). These counts are not accuracy, TFLite-size, or device-speed measurements.
+**GT/raw training and evaluation completed; the other three conditions are pending.** Seeds 42/43/44 completed 100 epochs each; validation selected epochs 78/78/34. On the same 1,074-image test, three-seed means for main-only / fully lightweight / proposed hybrid were: parameter counts **5,704,228 / 3,941,668 / 4,044,324**; two-midpoint angle MAE **13.534 / 13.981 / 15.183°**; 2–5 m pixel RMSE **0.7453 / 0.7404 / 0.7390 m**; predicted-entrance MAE **1.3907 / 1.2698 / 1.2747 m**; signal macro F1 **0.9057 / 0.8911 / 0.8824**. False Green predictions from Red or No-Light totaled **8 / 9 / 16** across seeds. Seed 44 hybrid angle MAE rose to 18.807°. Epoch histories, selected and evaluation checkpoint hashes, test split and source hashes passed verification. See the [paired main-only comparison](reports/depth_lightweight_hybrid_v1/gt_raw/comparison.csv), [fully lightweight comparison](reports/depth_lightweight_hybrid_v1/gt_raw/against-lightweight/comparison.csv), and [class-wise metrics](reports/depth_lightweight_hybrid_v1/gt_raw/test_results.csv). TFLite and device latency remain unmeasured.
 
 ### Discussion
 
-Most of the parameter reduction comes from replacing the first two stages; the proposed model has only 102,656 more parameters than the fully lightweight decoder. Whether standard later stages recover angle or signal performance requires matched training and testing. No fully lightweight comparison is claimed where an archived same-condition run is absent.
+Restoring standard later stages did not recover angle or signal performance: versus the fully lightweight model, hybrid angle MAE worsened by 1.20° and signal macro F1 by 0.0086. Its 2–5 m pixel RMSE improved by only 0.0014 m, while entrance MAE was nearly unchanged. The hybrid has 102,656 (2.6%) more parameters. Against main-only, both angle and signal worsened, and false Green predictions doubled; do not adopt this candidate. Parameter count alone cannot establish phone speed. A fully lightweight comparison is unavailable for the three untrained conditions.
