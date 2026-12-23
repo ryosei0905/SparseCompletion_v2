@@ -20,11 +20,23 @@ EfficientNet-B0、深度・信号・横断歩道有無・4点の出力、入力2
 
 ### 結果
 
-**本学習は未実施。** 起動前確認では、共通の`final`データとGT/raw・GT/canonical・pseudo/raw・pseudo/canonicalの`main-only`対照が一致した。既存軽量型の結果はGT/raw・pseudo/rawで利用できる。出力形状と初期値の単体テストは通過。新構成の追加パラメータ削減は既存軽量型比で**6,016個（0.15%）**と小さい。精度、TFLite容量、PC・スマホの速度改善は未測定。
+**GT/rawは完了。** `final`のテスト1,074枚、100エポック×seed 42・43・44の検証選定重みを評価した。選定epochは77・93・67。GT/canonical・pseudo/raw・pseudo/canonicalは未学習。新構成の追加パラメータ削減は既存軽量型比で**6,016個（0.15%）**。
+
+| 指標 | `main-only` | 既存軽量型 | 今回の選択的削減 |
+| --- | ---: | ---: | ---: |
+| 2中点角度MAE ↓ | 13.534° | 13.981° | **14.418°** |
+| 2～5 m画素深度RMSE ↓ | 0.7453 m | 0.7404 m | **0.7499 m** |
+| 2～5 m入口距離MAE ↓ | 1.391 m | 1.270 m | **1.423 m** |
+| 信号macro F1 ↑ | 0.9057 | 0.8911 | **0.8813** |
+| Green precision / recall / F1 ↑ | 0.9268 / 0.7857 / 0.8487 | 0.9120 / 0.7381 / 0.8158 | **0.8617 / 0.7698 / 0.8112** |
+| Red precision / recall / F1 ↑ | 0.9320 / 0.8354 / 0.8809 | 0.9263 / 0.8230 / 0.8715 | **0.9111 / 0.7942 / 0.8485** |
+| 赤・無点灯→青の誤判定件数 ↓ | 8件 | 9件 | **16件** |
+
+誤った青判定件数は3 seedの合計で、各seedは同じ1,074枚を評価した。今回のseed別件数は4・4・8件。上表は誤判定件数を除き3 seed平均。[main-onlyとのseed別比較](reports/depth_lightweight_selective_width_v1/gt_raw/comparison.csv)・[既存軽量型との比較](reports/depth_lightweight_selective_width_v1/gt_raw/against-lightweight/comparison.csv)・[誤った青判定件数](reports/depth_lightweight_selective_width_v1/gt_raw/false_green_counts.json)・[選定記録](reports/depth_lightweight_selective_width_v1/gt_raw/selection_lock.json)。FP32・FP16 TFLite、PC・スマホでの速度は未評価。
 
 ### 考察
 
-後半2段の計算を減らせる可能性はあるが、パラメータ数だけから速度改善は判断できない。学習後は2中点角度MAE、2～5 m深度RMSE、入口距離MAE、信号macro F1とクラス別precision・recall・F1、赤・無点灯から青への誤判定件数を同じテストで比較する。誤った青判定のseed別件数は`false_green_counts.json`に保存する。信号macro F1低下0.02以内などの暫定許容幅を使用し、速度はTFLiteとスマホで別途測る。
+`main-only`に対して角度MAEが0.884°増加し、信号macro F1が0.0243低下したため、暫定許容幅（角度+0.5°以内、F1低下0.02以内）を満たさない。既存軽量型からも角度、近距離深度、入口距離、信号F1が悪化し、誤った青判定は9件から16件に増えた。入口距離MAEは3 seedすべてで悪化。追加のパラメータ削減は0.15%なので、**今回の幅削減は採用しない**。推論時間は未計測であり、高速化の有無は判断しない。
 
 ### 実行方法
 
@@ -51,11 +63,11 @@ Keep the EfficientNet-B0 encoder, four decoder stages, input/output sizes, heads
 
 ### Results
 
-**Training has not started.** Data and archived controls passed preflight. Output-shape and shared-initialization tests passed. The new model has 3,935,652 parameters, only 6,016 (0.15%) fewer than the existing lightweight decoder. Accuracy, TFLite size, and device latency remain unmeasured.
+GT/raw completed 100 epochs for each of seeds 42, 43 and 44. The selected epochs were 77, 93 and 67. On the same 1,074-image test, the proposed model scored 14.418° midpoint angle MAE, 0.7499 m pixel RMSE at 2–5 m, 1.423 m predicted-entrance MAE and 0.8813 signal macro F1. The matched main-only scores were 13.534°, 0.7453 m, 1.391 m and 0.9057; the existing lightweight scores were 13.981°, 0.7404 m, 1.270 m and 0.8911. False-Green errors across the three seeds were 8, 9 and 16 for main-only, existing lightweight and proposed model respectively. The proposed model has 3,935,652 parameters, only 6,016 (0.15%) fewer than the existing lightweight decoder. Other teacher/point-order conditions and TFLite/device latency are unmeasured. [Per-seed results](reports/depth_lightweight_selective_width_v1/gt_raw/comparison.csv) · [False-Green counts](reports/depth_lightweight_selective_width_v1/gt_raw/false_green_counts.json).
 
 ### Discussion
 
-Parameter count alone does not establish a speed benefit. Evaluate the two-point angle, near-depth and entrance-distance errors, signal macro and per-class precision/recall/F1, unsafe false-Green predictions, and phone latency before adoption.
+Against main-only, angle MAE worsened by 0.884° and macro F1 fell by 0.0243, exceeding the provisional tolerances. All four principal metrics worsened against the existing lightweight decoder, and false-Green errors rose from 9 to 16. Predicted-entrance MAE worsened in all three seeds. Do not adopt this width reduction. Runtime was not measured, so no speed claim is made.
 
 ### Usage
 

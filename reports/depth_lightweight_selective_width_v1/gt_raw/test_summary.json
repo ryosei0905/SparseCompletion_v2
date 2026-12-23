@@ -1,0 +1,45 @@
+{
+  "dataset_id": "capture_annotation_2026-12-01_final",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "test_images": 1074,
+  "selected_epochs": {
+    "42": 77,
+    "43": 93,
+    "44": 67
+  },
+  "test_mean": {
+    "RMSE": 2.775691838200828,
+    "0-5m_RMSE": 0.7708775077469974,
+    "2-5m_RMSE": 0.7498626674563157,
+    "light_acc": 0.9683426443202979,
+    "light_No-Light_precision": 0.9768939026026909,
+    "light_No-Light_recall": 0.9919383105502979,
+    "light_No-Light_f1": 0.9843507914221068,
+    "light_Green_precision": 0.8617317728124841,
+    "light_Green_recall": 0.7698412698412699,
+    "light_Green_f1": 0.8111719721626842,
+    "light_Red_precision": 0.9111272523672791,
+    "light_Red_recall": 0.794238683127572,
+    "light_Red_f1": 0.8484974639160439,
+    "light_macro_f1": 0.8813400758336116,
+    "point_angle_mae_deg": 14.417691676469047,
+    "point_angle_nonshort_mae_deg": 12.721639707559994,
+    "kpt_px_canon": 46.751940870810806,
+    "objectness_precision": 0.9258020417508674,
+    "objectness_recall": 0.8731976251060221,
+    "objectness_f1": 0.8986750697666099,
+    "entrance_visible_count": 786,
+    "entrance_sensor_count": 668,
+    "entrance_2-5m_count": 227,
+    "entrance_2-5m_gt_position_count": 227,
+    "entrance_2-5m_gt_position_mae_m": 0.7523762478582731,
+    "entrance_2-5m_gt_position_p90_m": 1.8669463478183999,
+    "entrance_2-5m_predicted_position_count": 227,
+    "entrance_2-5m_predicted_position_mae_m": 1.422947640664959,
+    "entrance_2-5m_predicted_position_p90_m": 3.7515945062041287
+  }
+}
