@@ -92,7 +92,7 @@ class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
                     min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
-                    decoder_dilation=(1, 1, 1, 1)
+                    decoder_dilation=(1, 1, 1, 1), separable_last=False
                     ):
         super().__init__()
         if (len(decoder_dilation) != 4 or
@@ -130,6 +130,14 @@ class MultiTaskNet(nn.Module):
             del self.height_head
         if not predict_bbox:
             del self.bbox_head
+        if separable_last:
+            # Keep all shared and other decoder initial weights identical to
+            # the control; replace only up4's second 3x3 convolution.
+            with torch.random.fork_rng(devices=[]):
+                self.up4.conv[3] = nn.Sequential(
+                    nn.Conv2d(d4, d4, 3, padding=1, groups=d4, bias=False),
+                    nn.Conv2d(d4, d4, 1, bias=False),
+                )
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
