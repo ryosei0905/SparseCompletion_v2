@@ -113,7 +113,7 @@ class MultiTaskNet(nn.Module):
                     depth_decoder="standard",
                     ):
         super().__init__()
-        if depth_decoder not in ("standard", "lightweight"):
+        if depth_decoder not in ("standard", "lightweight", "hybrid"):
             raise ValueError(f"Unknown depth decoder: {depth_decoder}")
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
         self.enc_chs = enc_chs
@@ -150,6 +150,12 @@ class MultiTaskNet(nn.Module):
             # Draw the common initial weights exactly as in the archived control.
             with torch.random.fork_rng(devices=[]):
                 for stage, channels in enumerate(stages, start=1):
+                    setattr(self, f"up{stage}", LightweightUpBlock(*channels))
+        elif depth_decoder == "hybrid":
+            # Only the two coarse stages use lightweight blocks. Preserve the
+            # archived control initialization of the shared heads and up3/up4.
+            with torch.random.fork_rng(devices=[]):
+                for stage, channels in enumerate(stages[:2], start=1):
                     setattr(self, f"up{stage}", LightweightUpBlock(*channels))
 
     def forward(self, x, height_cm=None, use_geometry=False):
