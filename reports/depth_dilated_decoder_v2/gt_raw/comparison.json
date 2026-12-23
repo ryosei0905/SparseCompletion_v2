@@ -1,0 +1,138 @@
+{
+  "condition": "gt/raw",
+  "control": "auxiliary_task_ablation_v1/main-only",
+  "decoder_dilation": [
+    1,
+    1,
+    2,
+    2
+  ],
+  "dilation_scope": "first 3x3 convolution of up3 and up4; stride 1 throughout",
+  "delta": "dilation_minus_control",
+  "dataset_id": "capture_annotation_2026-12-01_final",
+  "test_images": 1074,
+  "reference_lock_sha256": "14fa9ab4043e989fa19abfb4cab2e59df134edcfc25097e82c778d946a843fec",
+  "control_selection_sha256": "ee1db4c2440cd1c54472e9828d5a2942bf741391d029dfb1a1327544acf85325",
+  "metrics": {
+    "point_angle_mae_deg": {
+      "control": 13.53396930646047,
+      "dilation": 15.069827117790501,
+      "paired_delta_mean": 1.53585781133003,
+      "paired_delta_sd": 1.9257755123227023
+    },
+    "2-5m_RMSE": {
+      "control": 0.7453327796053478,
+      "dilation": 0.7137794879041728,
+      "paired_delta_mean": -0.03155329170117497,
+      "paired_delta_sd": 0.023211344729953058
+    },
+    "light_macro_f1": {
+      "control": 0.9056776641336773,
+      "dilation": 0.8974166566307535,
+      "paired_delta_mean": -0.008261007502923875,
+      "paired_delta_sd": 0.009474831470410556
+    },
+    "RMSE": {
+      "control": 2.7648489711115927,
+      "dilation": 2.8261226743441203,
+      "paired_delta_mean": 0.061273703232527676,
+      "paired_delta_sd": 0.06172425351121986
+    },
+    "0-5m_RMSE": {
+      "control": 0.7644686788093714,
+      "dilation": 0.7288260165070777,
+      "paired_delta_mean": -0.03564266230229377,
+      "paired_delta_sd": 0.02705933122285291
+    },
+    "point_angle_nonshort_mae_deg": {
+      "control": 11.884736598589516,
+      "dilation": 13.67516169995208,
+      "paired_delta_mean": 1.7904251013625636,
+      "paired_delta_sd": 1.7653732139420775
+    },
+    "kpt_px_canon": {
+      "control": 47.46248560481602,
+      "dilation": 48.044370503623774,
+      "paired_delta_mean": 0.5818848988077624,
+      "paired_delta_sd": 1.6140130824394254
+    },
+    "light_acc": {
+      "control": 0.9748603351955307,
+      "dilation": 0.9742396027312228,
+      "paired_delta_mean": -0.0006207324643078641,
+      "paired_delta_sd": 0.001938236498571865
+    },
+    "objectness_f1": {
+      "control": 0.9075995209631538,
+      "dilation": 0.9083269200651214,
+      "paired_delta_mean": 0.0007273991019676185,
+      "paired_delta_sd": 0.008773155584489338
+    },
+    "light_No-Light_precision": {
+      "control": 0.9799907669560333,
+      "dilation": 0.9779719546910892,
+      "paired_delta_mean": -0.0020188122649440108,
+      "paired_delta_sd": 0.002020673925611287
+    },
+    "light_No-Light_recall": {
+      "control": 0.9950928846827901,
+      "dilation": 0.9957939011566772,
+      "paired_delta_mean": 0.000701016473887132,
+      "paired_delta_sd": 0.0012141961497152938
+    },
+    "light_No-Light_f1": {
+      "control": 0.9874781849912739,
+      "dilation": 0.9868008290627442,
+      "paired_delta_mean": -0.0006773559285297622,
+      "paired_delta_sd": 0.0005867209709901168
+    },
+    "light_Green_precision": {
+      "control": 0.9267857142857143,
+      "dilation": 0.9282495256166983,
+      "paired_delta_mean": 0.001463811330983981,
+      "paired_delta_sd": 0.00907589746324484
+    },
+    "light_Green_recall": {
+      "control": 0.7857142857142857,
+      "dilation": 0.7142857142857143,
+      "paired_delta_mean": -0.0714285714285714,
+      "paired_delta_sd": 0.04761904761904756
+    },
+    "light_Green_f1": {
+      "control": 0.8486674828138242,
+      "dilation": 0.8070402774800757,
+      "paired_delta_mean": -0.041627205333748564,
+      "paired_delta_sd": 0.02334287678838309
+    },
+    "light_Red_precision": {
+      "control": 0.9320156555772994,
+      "dilation": 0.9455449816013196,
+      "paired_delta_mean": 0.013529326024020238,
+      "paired_delta_sd": 0.026744524651925283
+    },
+    "light_Red_recall": {
+      "control": 0.8353909465020576,
+      "dilation": 0.8559670781893004,
+      "paired_delta_mean": 0.020576131687242816,
+      "paired_delta_sd": 0.018858336193233932
+    },
+    "light_Red_f1": {
+      "control": 0.8808873245959339,
+      "dilation": 0.8984088633494406,
+      "paired_delta_mean": 0.017521538753506743,
+      "paired_delta_sd": 0.022248817824236492
+    },
+    "5-10m_RMSE": {
+      "control": 1.8977996107956254,
+      "dilation": 1.905508810525944,
+      "paired_delta_mean": 0.0077091997303183986,
+      "paired_delta_sd": 0.0643724998296441
+    },
+    "10-20m_RMSE": {
+      "control": 5.3659486036635435,
+      "dilation": 5.539442547251253,
+      "paired_delta_mean": 0.17349394358770928,
+      "paired_delta_sd": 0.21060105367271867
+    }
+  }
+}

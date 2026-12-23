@@ -30,11 +30,24 @@ Branch: `2026-12-22-depth-dilated-decoder-v2`
 
 ### 結果
 
-未学習。V1の結果はこの構成の結果ではない。TFLite容量・実機速度も未測定。
+**GT/rawのみ学習・評価完了。** seed 42／43／44は各100エポックを完了し、検証スコアによる選定epochは62／47／80。同条件の`main-only`と同じ自前test 1,074枚で評価した。以下は3 seedの平均。
+
+| 指標 | `main-only` | V1（前半） | V2（後半） |
+| --- | ---: | ---: | ---: |
+| 2中点角度MAE (°) ↓ | 13.534 | 13.722 | 15.070 |
+| 短い中心線を除いた角度MAE (°) ↓ | 11.885 | 12.170 | 13.675 |
+| 2～5 m画素深度RMSE (m) ↓ | 0.7453 | 0.7277 | **0.7138** |
+| 全距離画素深度RMSE (m) ↓ | **2.7648** | 2.7763 | 2.8261 |
+| 信号macro F1 ↑ | **0.9057** | 0.8874 | 0.8974 |
+| Green precision / recall / F1 ↑ | 0.9268 / **0.7857** / **0.8487** | 0.9050 / 0.7460 / 0.8174 | **0.9282** / 0.7143 / 0.8070 |
+
+各seedの2～5 m RMSEは対照の0.7370／0.7519／0.7471 mから0.7262／0.6953／0.7199 mへ改善した。一方、角度MAEは12.607／14.185／13.810°から13.975／17.725／13.510°へ変化し、seed 43で大きく悪化した。信号macro F1は0.9039／0.9025／0.9107から0.8956／0.9037／0.8930へ変化。赤または無点灯をGreenと誤判定した件数は3 seed合計で対照8件、V1 10件、V2 7件。
+
+100エポック分の履歴・重みが各seedにあり、選定epochの重みと評価用重みのSHA-256、テストの分割・件数、実装のソースハッシュを照合した。[seed別の対照比較](reports/depth_dilated_decoder_v2/gt_raw/comparison.csv)・[集計JSON](reports/depth_dilated_decoder_v2/gt_raw/comparison.json)・[テスト結果](reports/depth_dilated_decoder_v2/gt_raw/test_results.csv)。他の3条件、TFLite、スマートフォン速度は未評価。入口距離誤差は、この実験の保存済み評価に含まれない。
 
 ### 考察
 
-高解像度側のdilationは入口周辺の文脈を増やす可能性がある一方、細い物体の境界をぼかす可能性もある。重み数は減らないため、速度や容量の改善は測定前に主張しない。
+V2はV1より近距離RMSEをさらに1.39 cm改善し、対照より3.16 cm改善した。ただし全距離RMSE、2中点角度、Green再現率は対照より悪く、3タスクを同時に重視する採用候補にはしない。深度デコーダーの変更が共有エンコーダーを通じて別タスクに影響した可能性はあるが、今回の比較だけで原因は確定できない。入口距離の改善も未確認であり、画素深度RMSEから推定しない。重み数は減らないため、軽量化や高速化は主張しない。
 
 ## English
 
@@ -55,8 +68,8 @@ Run the commands above from this branch's worktree. `--verify` checks prerequisi
 
 ### Results
 
-Not trained. V1 results do not represent this architecture. TFLite size and phone latency are unmeasured.
+**GT/raw is trained and evaluated; the other three conditions are pending.** Seeds 42/43/44 completed 100 epochs each, with validation selecting epochs 62/47/80. On the same 1,074-image test, three-seed means for main-only / V1 coarse-stage dilation / V2 later-stage dilation were: two-midpoint angle MAE **13.534 / 13.722 / 15.070°**, 2–5 m pixel-depth RMSE **0.7453 / 0.7277 / 0.7138 m**, all-range depth RMSE **2.7648 / 2.7763 / 2.8261 m**, and signal macro F1 **0.9057 / 0.8874 / 0.8974**. Green recall was **0.7857 / 0.7460 / 0.7143**. Near-depth RMSE improved in all three V2 seeds, while angle MAE regressed substantially in seed 43. Selected checkpoints, evaluation weights, split sizes and source hashes were verified. [Paired results](reports/depth_dilated_decoder_v2/gt_raw/comparison.csv) and [test metrics](reports/depth_dilated_decoder_v2/gt_raw/test_results.csv) are recorded. Entrance-distance error, TFLite behavior and phone latency remain unmeasured.
 
 ### Discussion
 
-Later-stage dilation may use more context near an entrance, but may blur fine boundaries. It does not reduce parameter count; speed and accuracy benefits need measurement.
+Later-stage dilation improved 2–5 m pixel RMSE by 3.16 cm relative to main-only and by 1.39 cm relative to V1. However, angle MAE, all-range RMSE and Green recall worsened against main-only. This is not a suitable three-task candidate on the measured evidence. The experiment does not establish a mechanism or an entrance-distance benefit. Dilation does not reduce parameter count, so no size or speed gain is claimed.
