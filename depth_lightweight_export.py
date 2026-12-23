@@ -25,11 +25,12 @@ THREADS = 4
 FP32_TOLERANCE = {"depth": .005, "objectness": .002, "keypoints": .0002, "light": .002}
 
 
-def export_onnx(weights, samples, directory):
+def export_onnx(weights, samples, directory, decoder_ch):
     import onnx
     import onnxruntime as ort
 
-    network = MultiTaskNet(pretrained=False, **MODELS["lightweight"]).eval()
+    options = {**MODELS["lightweight"], "decoder_ch": decoder_ch}
+    network = MultiTaskNet(pretrained=False, **options).eval()
     network.load_state_dict(torch.load(weights, weights_only=True, map_location="cpu"), strict=True)
     wrapper = ExportWrapper(network, OUTPUTS).eval()
     path = directory / "multitask.onnx"
@@ -140,6 +141,7 @@ def main():
     parser.add_argument("--condition", choices=CONDITIONS, required=True)
     for name in ("weights", "manifest", "coco", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--decoder-ch", type=int, nargs=4, default=(256, 128, 64, 32))
     args = parser.parse_args()
     torch.set_num_threads(THREADS)
     validation = CrossingDataset(args.manifest, "val", args.coco)
@@ -150,7 +152,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="tflite-", dir=args.output) as temp:
         directory = Path(temp).resolve()
-        onnx_path, refs = export_onnx(args.weights, samples, directory)
+        onnx_path, refs = export_onnx(args.weights, samples, directory, args.decoder_ch)
         binaries = convert(onnx_path, samples, directory)
         formats = {}
         for precision, binary in binaries.items():
@@ -169,7 +171,7 @@ def main():
             temporary.write_bytes(binary)
             temporary.replace(args.output / temporary.name)
         write_json(args.output / "tflite_report.json", {
-            "model": "lightweight", "condition": args.condition,
+            "model": "lightweight", "decoder_ch": args.decoder_ch, "condition": args.condition,
             "checkpoint_sha256": digest(args.weights), "test_images": len(test),
             "input": "NHWC float32 RGB [0,1]", "outputs": list(OUTPUTS),
             "pc_cpu_threads": THREADS, "formats": formats,

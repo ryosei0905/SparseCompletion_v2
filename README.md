@@ -1,4 +1,71 @@
-# 深度デコーダーの軽量化 / Lightweight depth decoder
+# 4段軽量深度デコーダーの後半チャネル削減 / Selective width reduction in the four-stage lightweight depth decoder
+
+## 日本語
+
+### 目的
+
+`main-only`と同じGT/rawで、既存の4段軽量深度デコーダーをさらに細くしたときの精度と推論負荷を調べる。既存の軽量型は信号macro F1が0.9057から0.8911に低下したため、Green・Redのクラス別指標も採否に用いる。
+
+### 方法
+
+EfficientNet-B0、深度・信号・横断歩道有無・4点の出力、入力256×512、4段構造、損失、欠損値マスク、画像拡張なし、学習順、最適化、`final`の分割、検証スコアによる重み選定を維持する。変更は軽量深度デコーダーの後半2段のみ。
+
+| 比較構成 | 4段のチャネル数 | パラメータ数 | 位置付け |
+| --- | --- | ---: | --- |
+| `main-only` | 256・128・64・32 | 5,704,228 | 共通対照。従来型デコーダー |
+| 既存の軽量型 | 256・128・64・32 | 3,941,668 | 今回の直接対照 |
+| 今回の選択的削減 | **256・128・48・24** | **3,935,652** | 新規学習する構成 |
+
+いずれもbboxとカメラ高さの出力・損失はない。新構成と2つの対照の比較では、同じ教師条件・seed・テストを使用する。既存の軽量型が未学習の条件は`main-only`との比較のみ記録する。**GT/rawを最初の評価条件**とし、ほかの3条件も引数で選べる。各条件100エポック×seed 42・43・44、FP32、バッチ32。旧軽量型と共有するエンコーダー・信号・4点ヘッドの初期値を同じseedで揃える。
+
+### 結果
+
+**本学習は未実施。** 起動前確認では、共通の`final`データとGT/raw・GT/canonical・pseudo/raw・pseudo/canonicalの`main-only`対照が一致した。既存軽量型の結果はGT/raw・pseudo/rawで利用できる。出力形状と初期値の単体テストは通過。新構成の追加パラメータ削減は既存軽量型比で**6,016個（0.15%）**と小さい。精度、TFLite容量、PC・スマホの速度改善は未測定。
+
+### 考察
+
+後半2段の計算を減らせる可能性はあるが、パラメータ数だけから速度改善は判断できない。学習後は2中点角度MAE、2～5 m深度RMSE、入口距離MAE、信号macro F1とクラス別precision・recall・F1、赤・無点灯から青への誤判定件数を同じテストで比較する。誤った青判定のseed別件数は`false_green_counts.json`に保存する。信号macro F1低下0.02以内などの暫定許容幅を使用し、速度はTFLiteとスマホで別途測る。
+
+### 実行方法
+
+PowerShellでこのブランチのフォルダに移動して実行する。学習開始は利用者が行う。引数なしは4教師条件を順に実行する。
+
+```powershell
+.\START_DEPTH_LIGHTWEIGHT_SELECTIVE_WIDTH.cmd --verify --condition gt/raw
+.\START_DEPTH_LIGHTWEIGHT_SELECTIVE_WIDTH.cmd --condition gt/raw
+.\START_DEPTH_LIGHTWEIGHT_SELECTIVE_WIDTH.cmd --condition gt/raw pseudo/raw
+.\START_DEPTH_LIGHTWEIGHT_SELECTIVE_WIDTH.cmd
+```
+
+中断時は同じコマンドで再開する。結果はメイン作業ツリーの`.local/depth_lightweight_selective_width_v1/<条件>/`に保存する。学習後のFP32・FP16 TFLite変換とテストは、`--export --condition gt/raw --seed 42`のように指定する。スマホ実機の計測は別途必要。
+
+## English
+
+### Objective
+
+Measure whether reducing the last two stages of the four-stage lightweight depth decoder can lower inference cost while retaining the GT/raw main-only tasks and acceptable accuracy.
+
+### Method
+
+Keep the EfficientNet-B0 encoder, four decoder stages, input/output sizes, heads, losses, data split, optimizer, training order, and validation checkpoint selection unchanged. Only decoder channels change from 256/128/64/32 to 256/128/48/24. Compare with the saved same-condition main-only and lightweight runs. Use 100 epochs, seeds 42/43/44, FP32, batch 32. All four teacher/point-order conditions are selectable; start with GT/raw.
+
+### Results
+
+**Training has not started.** Data and archived controls passed preflight. Output-shape and shared-initialization tests passed. The new model has 3,935,652 parameters, only 6,016 (0.15%) fewer than the existing lightweight decoder. Accuracy, TFLite size, and device latency remain unmeasured.
+
+### Discussion
+
+Parameter count alone does not establish a speed benefit. Evaluate the two-point angle, near-depth and entrance-distance errors, signal macro and per-class precision/recall/F1, unsafe false-Green predictions, and phone latency before adoption.
+
+### Usage
+
+Run `START_DEPTH_LIGHTWEIGHT_SELECTIVE_WIDTH.cmd --verify --condition gt/raw` to check inputs, then `START_DEPTH_LIGHTWEIGHT_SELECTIVE_WIDTH.cmd --condition gt/raw` to start training yourself. Multiple conditions are accepted; no `--condition` selects all four. Results use the main checkout's shared `.local` directory.
+
+---
+
+## 先行実験の記録 / Previous lightweight-decoder experiment
+
+## 深度デコーダーの軽量化 / Lightweight depth decoder
 
 ## 日本語 / Japanese
 
@@ -69,7 +136,7 @@ GT/raw near-depth RMSE changed by roughly 0.5 cm. Point-angle MAE increased abou
 
 引数なし・`--condition all` は `gt/raw`、`gt/canonical`、`pseudo/raw`、`pseudo/canonical` を順に実行する。学習・新規評価は軽量型のみ。1条件で100エポック×3 seed、全条件で計1,200エポック。中断後は同じコマンドで再開し、各エポックの重み、検証ログ、選定重みを保存する。完了済みの条件は保存結果を照合して再利用する。
 
-**結果と評価**　パラメータ数は **30.9%削減**。軽量型の本学習は開始待ち。条件別の `.local/depth_lightweight_v1/<condition>/comparison.csv` と `comparison.json` で、2～5 m深度RMSE、角度MAE、信号クラス別指標、入口MAE・P90を確認できる。従来型の入口指標は対応する保存記録がある条件で比較し、それ以外では軽量型の値だけを掲載する。選定重みのファイル容量は `model_sizes.json` に出力する。
+**結果と評価**　パラメータ数は **30.9%削減**。軽量型のGT/raw・pseudo/rawは学習・評価済み。ほかの2条件は未学習。条件別の `.local/depth_lightweight_v1/<condition>/comparison.csv` と `comparison.json` に2～5 m深度RMSE、角度MAE、信号クラス別指標、入口MAE・P90を保存する。選定重みの容量は `model_sizes.json` に記録する。
 
 ```powershell
 # 学習後に軽量型GT/rawの選定重みをTFLiteに変換する

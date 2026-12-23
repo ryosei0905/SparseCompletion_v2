@@ -124,11 +124,19 @@ class MultiTaskNet(nn.Module):
 
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
         d1, d2, d3, d4 = decoder_ch
-        
         stages = ((c5, c4, d1), (d1, c3, d2), (d2, c2, d3), (d3, c1, d4))
-        for stage, channels in enumerate(stages, start=1):
+        # Draw the original decoder weights before the shared heads. A narrower
+        # lightweight decoder is installed afterwards without advancing the RNG.
+        original_widths = (256, 128, 64, 32)
+        preserve_shared_init = depth_decoder == "lightweight" and tuple(decoder_ch) != original_widths
+        if preserve_shared_init:
+            b1, b2, b3, b4 = original_widths
+            initial_stages = ((c5, c4, b1), (b1, c3, b2), (b2, c2, b3), (b3, c1, b4))
+        else:
+            initial_stages = stages
+        for stage, channels in enumerate(initial_stages, start=1):
             setattr(self, f"up{stage}", UpBlock(*channels))
-        self.depth_head = nn.Conv2d(d4, 1, 1)
+        self.depth_head = nn.Conv2d(initial_stages[-1][-1], 1, 1)
 
         self.gap = nn.AdaptiveAvgPool2d(1)
         self.head_feat = nn.Sequential(
@@ -151,6 +159,8 @@ class MultiTaskNet(nn.Module):
             with torch.random.fork_rng(devices=[]):
                 for stage, channels in enumerate(stages, start=1):
                     setattr(self, f"up{stage}", LightweightUpBlock(*channels))
+                if preserve_shared_init:
+                    self.depth_head = nn.Conv2d(d4, 1, 1)
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
