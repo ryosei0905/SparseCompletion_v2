@@ -1,0 +1,91 @@
+{
+  "corrected_evaluation_records": 12,
+  "remaining_source_hash_mismatches": 0,
+  "metric_values_changed": false,
+  "records": [
+    {
+      "branch": "2026-12-16-depth-entrance-distance-regression-v1",
+      "run": "entrance_distance_regression_v1/gt_raw",
+      "seed": "42",
+      "precision": "fp32",
+      "previous_mismatches": "{\"entrance_distance.py\": \"2dc957cc34544c36221f9ea2b9a3cea6f9f30f5211257ce911e0c43c0d1604f9\", \"entrance_regression.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-depth-entrance-distance-regression-v1",
+      "run": "entrance_distance_regression_v1/gt_raw",
+      "seed": "42",
+      "precision": "fp16",
+      "previous_mismatches": "{\"entrance_distance.py\": \"2dc957cc34544c36221f9ea2b9a3cea6f9f30f5211257ce911e0c43c0d1604f9\", \"entrance_regression.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-depth-entrance-distance-regression-v1",
+      "run": "entrance_distance_regression_v1/gt_raw",
+      "seed": "43",
+      "precision": "fp32",
+      "previous_mismatches": "{\"entrance_distance.py\": \"2dc957cc34544c36221f9ea2b9a3cea6f9f30f5211257ce911e0c43c0d1604f9\", \"entrance_regression.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-depth-entrance-distance-regression-v1",
+      "run": "entrance_distance_regression_v1/gt_raw",
+      "seed": "43",
+      "precision": "fp16",
+      "previous_mismatches": "{\"entrance_distance.py\": \"2dc957cc34544c36221f9ea2b9a3cea6f9f30f5211257ce911e0c43c0d1604f9\", \"entrance_regression.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-depth-entrance-distance-regression-v1",
+      "run": "entrance_distance_regression_v1/gt_raw",
+      "seed": "44",
+      "precision": "fp32",
+      "previous_mismatches": "{\"entrance_distance.py\": \"2dc957cc34544c36221f9ea2b9a3cea6f9f30f5211257ce911e0c43c0d1604f9\", \"entrance_regression.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-depth-entrance-distance-regression-v1",
+      "run": "entrance_distance_regression_v1/gt_raw",
+      "seed": "44",
+      "precision": "fp16",
+      "previous_mismatches": "{\"entrance_distance.py\": \"2dc957cc34544c36221f9ea2b9a3cea6f9f30f5211257ce911e0c43c0d1604f9\", \"entrance_regression.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-integrated-depth-entrance-regression-v1",
+      "run": "integrated_depth_entrance_regression_v1/gt_raw",
+      "seed": "42",
+      "precision": "fp32",
+      "previous_mismatches": "{\"integrated_entrance.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-integrated-depth-entrance-regression-v1",
+      "run": "integrated_depth_entrance_regression_v1/gt_raw",
+      "seed": "42",
+      "precision": "fp16",
+      "previous_mismatches": "{\"integrated_entrance.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-integrated-depth-entrance-regression-v1",
+      "run": "integrated_depth_entrance_regression_v1/gt_raw",
+      "seed": "43",
+      "precision": "fp32",
+      "previous_mismatches": "{\"integrated_entrance.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-integrated-depth-entrance-regression-v1",
+      "run": "integrated_depth_entrance_regression_v1/gt_raw",
+      "seed": "43",
+      "precision": "fp16",
+      "previous_mismatches": "{\"integrated_entrance.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-integrated-depth-entrance-regression-v1",
+      "run": "integrated_depth_entrance_regression_v1/gt_raw",
+      "seed": "44",
+      "precision": "fp32",
+      "previous_mismatches": "{\"integrated_entrance.py\": \"not staged\"}"
+    },
+    {
+      "branch": "2026-12-16-integrated-depth-entrance-regression-v1",
+      "run": "integrated_depth_entrance_regression_v1/gt_raw",
+      "seed": "44",
+      "precision": "fp16",
+      "previous_mismatches": "{\"integrated_entrance.py\": \"not staged\"}"
+    }
+  ]
+}
