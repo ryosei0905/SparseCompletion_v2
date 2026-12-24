@@ -1,0 +1,10 @@
+{
+  "checked_at": "2026-12-24T10:31:18",
+  "run_count": 105,
+  "unique_selected_checkpoints": 315,
+  "selected_run_seed_precision_records": 630,
+  "missing_records": 0,
+  "distinct_tflite_sha256": 630,
+  "verified_model_file_count": 630,
+  "missing": []
+}

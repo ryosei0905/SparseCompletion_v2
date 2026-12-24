@@ -175,6 +175,25 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 
 [Previous research repository](https://github.com/ryosei0905/SparseCompletion_v1) · [Upstream project](https://github.com/godofinvoker44/SparseCompletion)
 
+## TFLite一括変換・評価（2026-12-24） / TFLite backfill and evaluation
+
+保存済みの105実験条件・選定重み315本について、FP32とFP16の計630本のTFLiteファイルとテスト評価記録を確認した。19ブランチを対象にした今回の追加変換に加え、以前に変換済みのモデルも含む総数である。インベントリでは630本すべてのファイルとSHA-256が照合され、各テストは自前`final`の1,074枚を使用している。[全条件の3 seed平均](reports/tflite_backfill_20261224/all_run_means.csv)・[モデル別評価](reports/tflite_backfill_20261224/all_model_metrics.csv)・[完全性の記録](reports/tflite_backfill_20261224/complete_inventory.json)。モデル本体は共有`.local`にあり、このCSVの公開だけではTFLite本体を取得できない。
+
+代表的なGT/rawのFP16結果（3 seed平均、同じtest 1,074枚）：
+
+| 構成 | 2中点角度MAE ↓ | 2～5 m深度RMSE ↓ | 信号macro F1 ↑ | 平均容量 |
+| --- | ---: | ---: | ---: | ---: |
+| `main-only` | 13.534° | 0.7456 m | 0.9057 | 11.48 MB |
+| 前半dilation V1 | 13.710° | 0.7277 m | 0.8874 | 11.48 MB |
+| 後半dilation V2 | 15.068° | 0.7138 m | 0.8974 | 11.48 MB |
+| 最終段の一層だけ軽量化 | 13.749° | 0.7283 m | 0.8941 | 11.47 MB |
+| 前半2段だけ軽量化 | 15.202° | 0.7390 m | 0.8842 | 8.15 MB |
+| 全4段軽量型の後半幅縮小 | 14.426° | 0.7498 m | 0.8813 | 7.92 MB |
+
+FP16とFP32の3 seed平均の差は、集計できた条件では角度MAE最大0.081°、2～5 m深度RMSE最大0.0059 m、信号macro F1最大0.0031だった。一方、変換時の3画像のPyTorch照合ではFP16の154/315本に深度差の警告があり、画素単位の一致を保証しない。学習ソースのハッシュ不一致が、入口距離回帰の2ブランチで計12評価記録にある。この2ブランチの結果は再現性を確認するまで暫定値とする。スマートフォンでの処理時間は、この一括評価では測定していない。
+
+The inventory covers 105 experiment runs, 315 selected checkpoints, and 630 FP32/FP16 TFLite models, including earlier conversions. All 630 model files and hashes were matched to records, and each test used the 1,074-image in-house `final` split. See the [three-seed run means](reports/tflite_backfill_20261224/all_run_means.csv), [per-model metrics](reports/tflite_backfill_20261224/all_model_metrics.csv), and [inventory audit](reports/tflite_backfill_20261224/complete_inventory.json). Model binaries remain in shared `.local` storage and are not included with these CSV files. The FP16 versus FP32 differences in three-seed means were at most 0.081° for angle MAE, 0.0059 m for 2–5 m RMSE, and 0.0031 for signal macro F1 where defined. A three-image PyTorch comparison flagged depth-output drift in 154/315 FP16 models. Two entrance-regression branches have 12 evaluation rows with training-source hash mismatches; treat their results as provisional until reproducibility is checked. This evaluation did not measure phone latency.
+
 ## 追加実験の評価結果 / Additional experiment results
 
 ### 深度デコーダーのチャネル幅 / Depth-decoder channel width
