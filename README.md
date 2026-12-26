@@ -350,6 +350,23 @@ B0＋軽量デコーダーでは、GTが2〜5 mの画素を5 m以上と推定し
 
 For B0 with the lightweight decoder, the image-wise share of pixels with sensor depth 2–5 m predicted at 5 m or farther increased from 6.82% to 14.61%. The test sessions are held out, while all five test dates also appear in training.
 
+### 信号の危険なGreen誤判定への罰則 / False-Green penalty (2026-12-27)
+
+[Experimental branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-27-signal-cost-sensitive-v1) — GT/raw only; 3 seeds ×100 epochs. Add a class-balanced 0.5-weight penalty on Green probability for Red/No-Light samples, keeping the architecture and protocol unchanged.
+
+| Metric (3-seed mean) | Main-only | Candidate PyTorch | FP32 | FP16 |
+|---|---:|---:|---:|---:|
+| Point-derived angle MAE (°) ↓ | 13.534 | 14.075 | 14.075 | 14.083 |
+| 2–5m RMSE (m) ↓ | 0.745333 | 0.720595 | 0.720600 | 0.720566 |
+| Signal macro F1 ↑ | 0.90568 | 0.91358 | 0.91358 | 0.91358 |
+| Red→Green (sum of 3 seeds) ↓ | 3 | 2 | 2 | 2 |
+| No-Light→Green (sum of 3 seeds) ↓ | 5 | 8 | 8 | 8 |
+
+日本語: 目的は危険なGreen誤判定抑制。GT/rawの300エポック、選定epoch 60/75/80、1,074枚のテスト、FP32/FP16全6モデルの変換後評価を完了。他条件は未実施。総false-Greenは8→10に増えたため目的を達成せず、採用保留。FP32の深度比較基準超過0/3、FP16 3/3。実機速度は未測定。
+
+English: All 300 epochs, selection (60/75/80), fixed 1,074-image tests and six post-conversion evaluations completed; other conditions untested. Combined false-Green predictions increased 8→10 despite better macro F1 and near-depth RMSE. Counts are repeated seed-frame predictions. FP32 exceeded the depth-drift criterion in 0/3 pairs, FP16 in 3/3; no handset latency measurement. Do not adopt on these metrics alone.
+
+
 ## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
 
 GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
