@@ -367,6 +367,25 @@ For B0 with the lightweight decoder, the image-wise share of pixels with sensor 
 English: All 300 epochs, selection (60/75/80), fixed 1,074-image tests and six post-conversion evaluations completed; other conditions untested. Combined false-Green predictions increased 8→10 despite better macro F1 and near-depth RMSE. Counts are repeated seed-frame predictions. FP32 exceeded the depth-drift criterion in 0/3 pairs, FP16 in 3/3; no handset latency measurement. Do not adopt on these metrics alone.
 
 
+### 信号ヘッドへの中間特徴入力 / Signal head with intermediate features (2026-12-27)
+
+[Experimental branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-27-signal-multiscale-head-v1). Concatenate pooled features from three encoder stages only for the signal head; parameter count 5,704,228→5,825,316 (+2.1%).
+
+| Metric / 指標 (3-seed mean) | main-only | PyTorch | FP32 | FP16 |
+|---|---:|---:|---:|---:|
+| Point-derived angle MAE (°) ↓ | 13.534 | 15.342 | 15.342 | 15.350 |
+| 2–5m RMSE (m) ↓ | 0.745333 | 0.739783 | 0.739813 | 0.739291 |
+| Signal macro F1 ↑ | 0.90568 | 0.91095 | 0.91095 | 0.91164 |
+| Green precision ↑ | 0.92679 | 0.95539 | 0.95539 | 0.95539 |
+| Green recall ↑ | 0.78571 | 0.77778 | 0.77778 | 0.77778 |
+| Red→Green (3-seed sum) ↓ | 3 | 2 | 2 | 2 |
+| No-Light→Green (3-seed sum) ↓ | 5 | 3 | 3 | 3 |
+
+日本語: GT/rawのみ3seed×100、選定epoch 72/52/54、固定テスト1,074枚・FP32/FP16全6モデルの評価完了。他条件は未実施。false-Green合計8→5、Green precision改善だが角度MAE全seed悪化。小信号別評価なし。FP32深度基準超過0/3、FP16 3/3。実機速度は未測定。
+
+English: 300 epochs, validation-based selection (72/52/54), 1,074-image tests and all six TFLite evaluations completed; no other conditions run. Combined false-Green 8→5 (repeated seed-frame predictions), but angle MAE worsened in all seeds. No size-stratified signal evidence. FP32 depth-drift flags 0/3, FP16 3/3. Handset performance untested.
+
+
 ## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
 
 GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
