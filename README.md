@@ -16,6 +16,8 @@ PowerShellでこのブランチの作業フォルダを開く。事前確認: ST
 
 ### 結果
 
+学習前の構造確認では、main-onlyからのモデル全体のパラメータ数は5,704,228 → 5,705,868（+1,640）。
+
 未学習。精度改善は未確認。
 
 ### 考察
@@ -37,6 +39,8 @@ Add a fifth decoder stage with RGB skip, preserving B0, other heads and losses. 
 Run START_CONTROLLED_EXPERIMENT.cmd --verify --condition gt/raw for preflight, or START_CONTROLLED_EXPERIMENT.cmd --condition gt/raw to train. Multiple conditions may be specified; no arguments selects all. Training starts manually. Outputs are stored under .local/depth_five_stage_decoder_v1/.
 
 ### Results
+
+Before training, parameter counts were measured: 5,704,228 to 5,705,868 parameters (+1,640).
 
 Training has not started; empirical improvement is unknown.
 
