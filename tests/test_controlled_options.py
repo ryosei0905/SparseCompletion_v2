@@ -50,6 +50,17 @@ class ControlledOptionsTest(unittest.TestCase):
             self.assertEqual(result["light"].shape, (1, 3))
             self.assertEqual(result["keypoints_reg"].shape, (1, 4, 4, 2))
 
+    def test_five_stage_retains_other_head_initialization(self):
+        torch.manual_seed(42)
+        baseline = MultiTaskNet(pretrained=False, predict_bbox=False, predict_height=False)
+        torch.manual_seed(42)
+        five_stage = MultiTaskNet(pretrained=False, predict_bbox=False, predict_height=False,
+                                  full_resolution_depth=True)
+        for name in ("up1.reduce.weight", "head_feat.0.weight", "obj_head.weight",
+                     "kpt_head.weight", "light_head.weight"):
+            self.assertTrue(torch.equal(baseline.state_dict()[name], five_stage.state_dict()[name]),
+                            name)
+
 
 if __name__ == "__main__":
     unittest.main()

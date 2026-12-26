@@ -108,9 +108,7 @@ class MultiTaskNet(nn.Module):
         self.up2 = UpBlock(d1, c3, d2)
         self.up3 = UpBlock(d2, c2, d3)
         self.up4 = UpBlock(d3, c1, d4)
-        if full_resolution_depth:
-            self.up5 = UpBlock(d4, 3, 16)
-        self.depth_head = nn.Conv2d(16 if full_resolution_depth else d4, 1, 1)
+        self.depth_head = nn.Conv2d(d4, 1, 1)
 
         self.gap = nn.AdaptiveAvgPool2d(1)
         self.head_feat = nn.Sequential(
@@ -132,6 +130,11 @@ class MultiTaskNet(nn.Module):
             del self.height_head
         if not predict_bbox:
             del self.bbox_head
+        if full_resolution_depth:
+            # Initialize retained baseline modules first so a fixed seed gives
+            # their weights the same initial values as main-only.
+            self.up5 = UpBlock(d4, 3, 8)
+            self.depth_head = nn.Conv2d(8, 1, 1)
 
     def forward(self, x, height_cm=None, use_geometry=False):
         H, W = x.shape[-2:]
