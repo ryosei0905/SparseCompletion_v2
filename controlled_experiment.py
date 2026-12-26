@@ -11,6 +11,7 @@ import torch
 import aux_ablation
 import final_baseline as baseline
 from experiment_config import EXPERIMENT_SLUG, VARIANTS
+from signal_location_labels import load_labels, write_template
 
 
 def reference_for(condition, dataset, reference_root):
@@ -39,6 +40,10 @@ def main():
     parser.add_argument("--variant", nargs="+", action="extend", choices=tuple(VARIANTS),
                         help="One or more experiment variants (default: all)")
     parser.add_argument("--verify", action="store_true", help="Check inputs without training")
+    parser.add_argument("--make-template", action="store_true",
+                        help="Create a worksheet for the original training images; no training")
+    parser.add_argument("--signal-boxes", type=Path,
+                        help="Reviewed, approved train-only signal box CSV")
     args = parser.parse_args()
     conditions = [name for name in baseline.CONDITIONS
                   if args.condition is None or name in args.condition]
@@ -46,6 +51,15 @@ def main():
     data_root = args.data_root.resolve()
     reference_root = (args.reference_root or data_root.parent / "SparseCompletion_v2").resolve()
     rows, coco, dataset = baseline.final_inputs(data_root)
+    if args.make_template:
+        target = data_root / "annotations/final/signal_boxes_train_template.csv"
+        print(f"Created {write_template(rows, target)} train-only rows: {target}")
+        return
+    boxes_path = (args.signal_boxes or data_root / "annotations/final/signal_boxes_train.csv").resolve()
+    if not boxes_path.is_file():
+        parser.error(f"Signal location labels are missing: {boxes_path}; run --make-template first")
+    boxes, box_counts = load_labels(boxes_path, rows)
+    boxes_hash = baseline.digest(boxes_path)
     baseline.GRID = reference_root / ".local/final_import_grid_100_fp32"
     reference = {condition: reference_for(condition, dataset, reference_root)
                  for condition in conditions}
@@ -59,6 +73,7 @@ def main():
                           "conditions": conditions, "seeds": baseline.SEEDS,
                           "epochs": baseline.EPOCHS, "batch_size": 32, "precision": "FP32",
                           "dataset": dataset, "reference_root": str(reference_root),
+                          "signal_box_counts": box_counts, "signal_boxes_sha256": boxes_hash,
                           "teacher_sha256": teacher_hash, "cuda_available": torch.cuda.is_available()},
                          indent=2, ensure_ascii=False))
         return
@@ -77,14 +92,17 @@ def main():
                 folder = output / variant / condition.replace("/", "_")
                 model_options = {"predict_bbox": False, "predict_height": False,
                                  **spec.get("model_options", {})}
-                training_options = spec.get("training_options", {})
+                training_options = dict(spec.get("training_options", {}),
+                                        signal_boxes_path=str(boxes_path))
                 encoder_name = spec.get("encoder_name", "efficientnet_b0")
                 csv_path = baseline.prepare_run(
                     folder, teacher_rows if source == "pseudo" else rows, dataset,
-                    extra_sources=("controlled_experiment.py", "experiment_config.py", "experiment_loss.py"),
+                    extra_sources=("controlled_experiment.py", "experiment_config.py", "experiment_loss.py",
+                                   "signal_location_labels.py"),
                     depth_source=source, kpt_order=order, model_options=model_options,
                     training_options=training_options, encoder_name=encoder_name,
                     main_only_reference_sha256=control_hash,
+                    signal_boxes_sha256=boxes_hash, signal_box_counts=box_counts,
                     teacher_coverage_sha256=teacher_hash if source == "pseudo" else None)
                 if (folder / "test_summary.json").is_file():
                     lock = baseline.read_json(folder / "selection_lock.json")

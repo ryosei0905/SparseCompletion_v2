@@ -36,6 +36,7 @@ from train_teacher_only import depth_loss_teacher_only
 from evaluate_v3 import evaluate_model, evaluate_ckpt, print_table
 from experiment_loss import (unsafe_green_penalty, entrance_weighted_keypoint_loss,
                              predicted_entrance_depth_loss)
+from signal_location_labels import load_labels, location_loss
 
 VAL_KEYS = ["delta1", "AbsRel", "mean_iou", "light_bal_acc", "kpt_px_idx", "kpt_px_canon", "kpt_spread"]
 
@@ -73,6 +74,10 @@ def train(cfg, *, resume=None, epoch_hook=None):
     has_height = hasattr(model, "height_head")
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
     experiment = cfg.get("training_options", {})
+    signal_boxes = None
+    if experiment.get("signal_boxes_path"):
+        signal_boxes, signal_box_counts = load_labels(experiment["signal_boxes_path"], train_ds.rows)
+        print(f"Signal location labels: {signal_box_counts}", flush=True)
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg["lr"] * 10, epochs=cfg["epochs"],
@@ -136,6 +141,10 @@ def train(cfg, *, resume=None, epoch_hook=None):
                         out["depth"], out["keypoints_reg"], batch["keypoints"],
                         batch["depth"], batch["depth_mask"])
                     loss = loss + experiment["predicted_entrance_depth_weight"] * l_entry
+                if signal_boxes is not None:
+                    l_signal_location = location_loss(
+                        out["signal_location"], batch["frame_id"], signal_boxes)
+                    loss = loss + experiment["signal_location_loss_weight"] * l_signal_location
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
 

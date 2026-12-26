@@ -1,8 +1,9 @@
-"""Only the false-Green training loss differs from main-only in this branch."""
+"""Only the train-only signal-location auxiliary head differs from main-only."""
 
-EXPERIMENT_SLUG = "signal_cost_sensitive_v1"
+EXPERIMENT_SLUG = "signal_location_aux_v1"
 VARIANTS = {
-    "false-green-penalty": {
-        "training_options": {"unsafe_green_penalty": 0.5},
+    "signal-location-aux": {
+        "model_options": {"signal_location_aux": True},
+        "training_options": {"signal_location_loss_weight": 0.5},
     },
 }

@@ -89,7 +89,8 @@ class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
                     min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
-                    signal_multiscale=False, full_resolution_depth=False
+                    signal_multiscale=False, full_resolution_depth=False,
+                    signal_location_aux=False
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -100,6 +101,7 @@ class MultiTaskNet(nn.Module):
         self.max_depth = max_depth
         self.signal_multiscale = signal_multiscale
         self.full_resolution_depth = full_resolution_depth
+        self.signal_location_aux = signal_location_aux
 
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
         d1, d2, d3, d4 = decoder_ch
@@ -126,6 +128,8 @@ class MultiTaskNet(nn.Module):
             self.signal_fuse = nn.Sequential(
                 nn.Linear(c3 + c4 + c5, 256), nn.LeakyReLU(inplace=True))
             self.light_head = nn.Linear(256, n_light)
+        if signal_location_aux:
+            self.signal_location_head = nn.Linear(256, 4)
         self.height_head = nn.Linear(256, 1)            # log(height_cm)
         # Keep the initialization order of the retained heads identical to V3.
         if not predict_height:
@@ -175,6 +179,8 @@ class MultiTaskNet(nn.Module):
             out["bbox"] = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)
         if hasattr(self, "height_head"):
             out["log_height"] = self.height_head(g)
+        if self.signal_location_aux:
+            out["signal_location"] = torch.sigmoid(self.signal_location_head(g))
 
         # for pred_key in out.keys(): 
         #     print(f"{pred_key} : {out[pred_key].min()} {out[pred_key].max()} {out[pred_key].mean()}")

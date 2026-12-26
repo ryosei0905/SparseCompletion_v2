@@ -1,56 +1,57 @@
-# 信号：危険な青判定への損失 / Signal: false-Green penalty
+# 信号位置の補助学習 / Signal-location auxiliary training
 
 ## 日本語
 
 ### 目的
 
-[main-only 基準](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1)に対し、赤信号または信号なしを青と判定する誤りを減らせるか検証する。
+自前データだけで信号位置を補助学習すると、信号状態の識別が改善するか、[main-only基準](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1)と比較する。GuideCaneODの画像は使用しない。
 
 ### 方法
 
-エンコーダー、深度デコーダー、4点ヘッド、信号ヘッド、データ分割、画像サイズ、学習順、重み選定はmain-onlyと同じ。信号の通常の交差エントロピーに、Red・No-Lightの画像で予測Green確率を抑える損失を0.5倍で追加する。クラスごとに平均してから2クラスを平均し、No-Lightの枚数に引きずられないようにする。推論モデルのパラメータ数は変わらない。
+元の信号3クラス・4点・物体有無・深度の出力と損失を維持し、学習用に信号の矩形を予測する補助ヘッドとSmooth L1損失を追加する。補助損失の重みは0.5。信号矩形の教師は自前finalの**trainだけ**から取り、valid/testの信号位置は学習に使用しない。bboxは歩行者用信号の位置を示し、旧モデルの横断歩道bboxとは異なる。推論時に補助ヘッドを取り除く変換は未実装なので、現段階のモデルにはこの小さなヘッドも含まれる。
 
-共通条件：`final` のtrain 3,727、valid 528、test 1,074枚。100エポック、seed 42/43/44、FP32、batch 32。GT/pseudo × raw/canonicalを選択可能。各条件は対応するmain-onlyの保存済み結果と比較する。テストセットは重み選定に使用しない。
+共通条件：final train 3,727枚・valid 528枚・test 1,074枚、100エポック、seed 42/43/44、FP32、batch 32。同じ検証スコアで重みを選び、テストセットは選定に使わない。GT/pseudo × raw/canonicalの4条件を指定可能。他の実験用変更は設定上無効。
 
-### 実行
+### アノテーションと実行
 
-PowerShellでこのブランチの作業フォルダに移動してから実行する。`--verify` は入力の照合だけで学習しない。引数なしは4条件すべてを順に実行する。学習は手動で開始する。
+既存のfinalには信号位置の正解矩形がない。次のコマンドでtrain内のRed/Green 432枚の記入用CSVを共有データに生成した。現時点で矩形欄は空白。対象の歩行者用信号を目視で確認し、正規化した中心x・中心y・幅w・高さhを記入し、確認済みの行だけapproved=1にする。完成版は共有データの annotations/final/signal_boxes_train.csv として保存する。No-Lightの画像やGuideCaneODの画像を信号位置教師として自動流用しない。
 
 ```powershell
+.\START_CONTROLLED_EXPERIMENT.cmd --make-template
 .\START_CONTROLLED_EXPERIMENT.cmd --verify --condition gt/raw
 .\START_CONTROLLED_EXPERIMENT.cmd --condition gt/raw
 .\START_CONTROLLED_EXPERIMENT.cmd --condition gt/raw pseudo/raw
 .\START_CONTROLLED_EXPERIMENT.cmd
 ```
 
-保存先は `.local/signal_cost_sensitive_v1/`。各条件の `main_only_comparison.json` に対照との差を記録する。
+テンプレートは共有データの annotations/final/signal_boxes_train_template.csv。学習結果はこの作業フォルダの .local/signal_location_aux_v1/ に保存する。学習開始はユーザーの手動操作。正解矩形が無い間は、事前確認と学習は明確なエラーで停止する。
 
 ### 結果
 
-未学習。実装とGT/rawの事前確認のみ完了。精度改善は未確認。
+未学習。432枚分のアノテーション用テンプレート、コード、単体テストまで完成した。信号位置の正解ラベルがまだないため、性能は未測定。
 
 ### 考察
 
-Greenの誤判定を直接抑える仮説だが、Greenの再現率も下がる可能性がある。Red→GreenとNo-Light→Greenの件数、各クラスのprecision・recall・F1を主に確認する。
+信号位置を教えると小さな信号に注意が向く可能性があるが、背景や別の信号への過適合も起こり得る。クラス別precision・recall・F1と、Red/No-Light→Greenの誤りをmain-onlyと比較する。位置教師が一部の画像だけなら、その件数と選択の偏りも報告する。
 
 ## English
 
 ### Purpose
 
-Test whether an explicit false-Green penalty reduces Red→Green and No-Light→Green errors against the saved [main-only control](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-01-auxiliary-task-ablation-v1).
+Test whether signal-location auxiliary supervision on the original final data improves signal classification against the saved main-only control. No GuideCaneOD images are used.
 
 ### Method
 
-Keep the encoder, depth decoder, four-point head, signal head, split, resolution, schedule, and checkpoint rule unchanged. Add a 0.5-weight penalty on predicted Green probability for Red and No-Light samples, averaging the two classes separately. The inference parameter count is unchanged. The fixed `final` split has 3,727 train, 528 validation and 1,074 test images. Use 100 epochs, seeds 42/43/44, FP32 and batch 32. All four GT/pseudo × raw/canonical conditions are selectable; each is paired with its matching main-only result. The test set is excluded from checkpoint selection.
+Keep the original three-class signal, four-point, objectness, and dense-depth outputs and losses. Add a pedestrian-signal box head with 0.5-weight Smooth L1 loss. Only reviewed boxes on the original train split may supervise the head. This box denotes the signal, not the previously studied crosswalk box. The auxiliary head remains in the current model; removing it for inference has not been implemented. Fixed final split: 3,727 train, 528 validation, 1,074 test; 100 epochs, seeds 42/43/44, FP32, batch 32 and the same validation checkpoint rule. All four GT/pseudo × raw/canonical conditions are selectable.
 
-### Run
+### Annotation and run
 
-Run `START_CONTROLLED_EXPERIMENT.cmd --verify --condition gt/raw` for preflight or `START_CONTROLLED_EXPERIMENT.cmd --condition gt/raw` to train. Multiple conditions may follow `--condition`; no arguments selects all four. Training starts only when the user runs the command. Outputs are stored under `.local/signal_cost_sensitive_v1/`.
+The original final annotations have no signal boxes. A worksheet for the 432 Red/Green training images has been created at annotations/final/signal_boxes_train_template.csv under shared data. Review the target signal, enter normalized center x/y and width/height, mark approved rows with 1, and save as annotations/final/signal_boxes_train.csv. Run START_CONTROLLED_EXPERIMENT.cmd --verify --condition gt/raw to check the completed labels, then START_CONTROLLED_EXPERIMENT.cmd --condition gt/raw to train. Multiple conditions are accepted; no arguments selects all four. Training is started manually. Outputs go to .local/signal_location_aux_v1/.
 
 ### Results
 
-Training has not been started. Only implementation and GT/raw preflight have passed; empirical improvement is unknown.
+Training has not started. The 432-row template, implementation and unit checks are complete. Accuracy is unmeasured because the location labels have not been supplied.
 
 ### Discussion
 
-The penalty may lower Green recall. Evaluate Red→Green and No-Light→Green counts and per-class precision, recall and F1.
+Location supervision might improve attention to small signals, but could overfit to backgrounds or a different signal. Compare per-class precision, recall and F1 and false-Green counts with main-only. Report the number and selection of reviewed boxes.
