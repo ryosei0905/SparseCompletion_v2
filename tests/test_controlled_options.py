@@ -38,6 +38,9 @@ class ControlledOptionsTest(unittest.TestCase):
         self.assertGreater(loss.item(), 0)
         loss.backward()
         self.assertGreater(depth.grad.abs().sum().item(), 0)
+        missing = torch.full_like(sensor, .001)
+        excluded = predicted_entrance_depth_loss(depth, points, truth, missing, mask)
+        self.assertEqual(excluded.item(), 0)
 
     def test_optional_architectures_shapes(self):
         sample = torch.rand(1, 3, 64, 32)

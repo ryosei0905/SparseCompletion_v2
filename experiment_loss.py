@@ -41,26 +41,33 @@ def predicted_entrance_depth_loss(pred_depth, pred_points, true_points, sensor, 
     Only objects with both near-side points and a valid sensor patch contribute.
     """
     batch_size, _, height, width = sensor.shape
-    values = []
-    samples = []
-    for b in range(batch_size):
-        for obj in range(true_points.shape[1]):
-            if not bool((true_points[b, obj, 2:4, 2] > 0).all()):
-                continue
-            true_mid = true_points[b, obj, 2:4, :2].mean(dim=0)
-            x = min(width - 1, max(0, round(float(true_mid[0] * (width - 1)))))
-            y = min(height - 1, max(0, round(float(true_mid[1] * (height - 1)))))
-            x0, x1 = max(0, x - patch_radius), min(width, x + patch_radius + 1)
-            y0, y1 = max(0, y - patch_radius), min(height, y + patch_radius + 1)
-            patch = sensor[b, 0, y0:y1, x0:x1]
-            valid = (mask[b, 0, y0:y1, x0:x1] > 0.5) & torch.isfinite(patch) & (patch > 0)
-            if not bool(valid.any()):
-                continue
-            predicted_mid = pred_points[b, obj, 2:4, :].mean(dim=0)
-            grid = (predicted_mid * 2 - 1).view(1, 1, 1, 2)
-            sample = F.grid_sample(pred_depth[b:b+1], grid, align_corners=False).reshape(())
-            samples.append(sample)
-            values.append(patch[valid].median().detach())
-    if not samples:
+    objects = true_points.shape[1]
+    true_mid = true_points[:, :, 2:4, :2].mean(dim=2)
+    predicted_mid = pred_points[:, :, 2:4, :].mean(dim=2)
+    diameter = 2 * patch_radius + 1
+    yy, xx = torch.meshgrid(torch.arange(-patch_radius, patch_radius + 1,
+                                          device=sensor.device),
+                            torch.arange(-patch_radius, patch_radius + 1,
+                                          device=sensor.device), indexing="ij")
+    offsets = torch.stack((xx * (2 / width), yy * (2 / height)), dim=-1)
+    grid = (true_mid * 2 - 1)[:, :, None, None, :] + offsets
+    grid = grid.reshape(batch_size, objects * diameter, diameter, 2)
+    sensor_patches = F.grid_sample(sensor, grid, mode="nearest", padding_mode="border",
+                                   align_corners=False).reshape(batch_size, objects, -1)
+    mask_patches = F.grid_sample(mask, grid, mode="nearest", padding_mode="border",
+                                 align_corners=False).reshape(batch_size, objects, -1)
+    # The historical dataset clamps missing zeroes to 0.001 m before forming
+    # depth_mask. Exclude those values here without altering the main-only loss.
+    valid = ((mask_patches > .5) & torch.isfinite(sensor_patches)
+             & (sensor_patches > .001001) & (sensor_patches < 20))
+    count = valid.sum(dim=-1)
+    sorted_values = torch.where(valid, sensor_patches, torch.inf).sort(dim=-1).values
+    median_index = ((count - 1).clamp(min=0) // 2).unsqueeze(-1)
+    target = sorted_values.gather(-1, median_index).squeeze(-1).detach()
+    pred_grid = (predicted_mid * 2 - 1).unsqueeze(2)
+    sampled = F.grid_sample(pred_depth, pred_grid, align_corners=False).squeeze(1).squeeze(-1)
+    visible = (true_points[:, :, 2:4, 2] > 0).all(dim=-1)
+    included = (count > 0) & visible
+    if not included.any():
         return pred_depth.sum() * 0
-    return F.smooth_l1_loss(torch.stack(samples), torch.stack(values), beta=0.5)
+    return F.smooth_l1_loss(sampled[included], target[included], beta=0.5)
