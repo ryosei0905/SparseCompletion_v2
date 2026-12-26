@@ -16,6 +16,8 @@ PowerShellでこのブランチの作業フォルダを開く。事前確認: ST
 
 ### 結果
 
+学習前の構造確認では、main-onlyからのモデル全体のパラメータ数はB0 5,704,228、B1 8,209,864、B2 9,355,434パラメータ。
+
 未学習。精度改善は未確認。
 
 ### 考察
@@ -37,6 +39,8 @@ Replace only the encoder with B1 or B2; retain 256x512 input, decoder and losses
 Run START_CONTROLLED_EXPERIMENT.cmd --verify --condition gt/raw for preflight, or START_CONTROLLED_EXPERIMENT.cmd --condition gt/raw to train. Multiple conditions may be specified; no arguments selects all. Training starts manually. Outputs are stored under .local/encoder_efficientnet_b1_b2_v1/.
 
 ### Results
+
+Before training, parameter counts were measured: B0 has 5,704,228, B1 8,209,864, and B2 9,355,434 parameters.
 
 Training has not started; empirical improvement is unknown.
 
