@@ -28,6 +28,8 @@
 
 ### 結果
 
+学習前の構造確認では、main-onlyからのモデル全体のパラメータ数は5,704,228 → 5,705,256（+1,028）。
+
 未学習。432枚分のアノテーション用テンプレート、コード、単体テストまで完成した。信号位置の正解ラベルがまだないため、性能は未測定。
 
 ### 考察
@@ -49,6 +51,8 @@ Keep the original three-class signal, four-point, objectness, and dense-depth ou
 The original final annotations have no signal boxes. A worksheet for the 432 Red/Green training images has been created at annotations/final/signal_boxes_train_template.csv under shared data. Review the target signal, enter normalized center x/y and width/height, mark approved rows with 1, and save as annotations/final/signal_boxes_train.csv. Run START_CONTROLLED_EXPERIMENT.cmd --verify --condition gt/raw to check the completed labels, then START_CONTROLLED_EXPERIMENT.cmd --condition gt/raw to train. Multiple conditions are accepted; no arguments selects all four. Training is started manually. Outputs go to .local/signal_location_aux_v1/.
 
 ### Results
+
+Before training, parameter counts were measured: 5,704,228 to 5,705,256 parameters (+1,028).
 
 Training has not started. The 432-row template, implementation and unit checks are complete. Accuracy is unmeasured because the location labels have not been supplied.
 
