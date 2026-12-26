@@ -1,5 +1,9 @@
 # TFLite変換 / TFLite export
 
+2026-12-24に全315採用重みを新しい保存先で再変換し、計630モデルを再評価した。[実行条件・結果・使用コード](reports/tflite_rerun_20261224/README.md)を参照。
+
+All 315 selected checkpoints were re-exported to a fresh location on 2026-12-24 and all 630 models were re-evaluated. See the [method, results and scripts](reports/tflite_rerun_20261224/README.md).
+
 学習済み選定重みから FP32 と FP16 の TFLiteを作成します。各実験のモデル定義を対応するローカルブランチから読み込み、検証で選定したエポックの保存済みテスト記録と重みのSHA-256を照合します。変換時に再学習は行いません。
 
 Export FP32 and FP16 TFLite files from validation-selected checkpoints. The exporter loads the model definition from the matching local branch and checks each selected epoch against its saved test record and checkpoint digest.

@@ -1,5 +1,9 @@
 # 保存済みTFLite評価 / Saved TFLite evaluations
 
+**更新:** 2026-12-24には41ブランチ・630モデルの再変換と全テスト評価が完了した。[最新の全件結果とFP16深度差の確認](reports/tflite_rerun_20261224/README.md)を参照。以下は2026-12-15時点の記録である。
+
+**Update:** The fresh export and full-test evaluation of 630 models across 41 branches was completed on 2026-12-24. See the [latest full audit and FP16 depth check](reports/tflite_rerun_20261224/README.md). The section below is the 2026-12-15 snapshot.
+
 確認日 2026-12-15。v2の現在の25実験ブランチを対象にした。変換済みは19ブランチ、そのうちテスト評価済みは17ブランチ。残り2ブランチは変換を確認し、6ブランチには通常の出力先にTFLite変換・評価の記録がなかった。旧統合V3の保存済み結果も後段に掲載する。
 
 Audit of the 25 current v2 experiment branches. Nineteen have conversion records, including 17 with full test results. Historical Integrated V3 is listed separately.

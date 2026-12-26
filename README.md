@@ -10,6 +10,10 @@
 
 The download is the EfficientNet-B0 four-stage lightweight decoder with FP16 weights. It uses the GT/raw seed-44, epoch-87 checkpoint selected by validation. See the distribution branch for all seeds and the training branch for the recipe and measurements.
 
+2026-12-24の再変換・再評価では、自前テスト1,074枚のセンサ深度2～5 mに対応する有効画素で、FP16とPyTorchの深度差が5 cmを超えた割合は0.109%でした。局所的な差は残るため、端末上での精度と遅延は実測が必要です。[全件の再評価と画素別照合](reports/tflite_rerun_20261224/README.md)。
+
+In the 2026-12-24 re-evaluation, 0.109% of valid sensor-depth pixels at 2–5 m differed by more than 5 cm between the FP16 candidate and PyTorch across 1,074 test images. Local differences remain; accuracy and latency on the phone still require measurement. [Full re-evaluation and spatial check](reports/tflite_rerun_20261224/README.md).
+
 ## 学習手順 / How to train
 
 PowerShellでリポジトリを開き、下表から実験ブランチに切り替えます。各READMEにCUDA環境、共有データ、必要な対照重み、事前確認、起動、再開方法を記載しています。新しい環境では、移入元ブランチのGT/rawから始め、後続の比較に必要な保存済み対照を準備します。
@@ -190,9 +194,9 @@ In matched GT/raw runs, zoned RMSE reduced overall depth RMSE from 2.764849 to 2
 | 前半2段だけ軽量化 | 15.202° | 0.7390 m | 0.8842 | 8.15 MB |
 | 全4段軽量型の後半幅縮小 | 14.426° | 0.7498 m | 0.8813 | 7.92 MB |
 
-FP16とFP32の3 seed平均の差は、集計できた条件では角度MAE最大0.081°、2～5 m深度RMSE最大0.0059 m、信号macro F1最大0.0031だった。一方、変換時の3画像のPyTorch照合ではFP16の154/315本に深度差の警告があり、画素単位の一致を保証しない。変換器はFP16モデルの重みを16ビットへ丸めるため、集計誤差が小さくても局所的な差が生じ得る。深度を重視する運用では、FP16の局所深度差をさらに評価するまではFP32を優先する。入口距離回帰の2ブランチで見つかった12件のソース照合警告は、評価用一時フォルダのファイル欠落・別版が原因だった。学習記録のハッシュに一致するGit保存済みソースで再評価し、12件すべて警告が解消、数値指標の変化はなかった。[再照合の記録](reports/tflite_backfill_20261224/source_recheck.json)。スマートフォンでの処理時間は、この一括評価では測定していない。
+FP16とFP32の3 seed平均の差は、集計できた条件では角度MAE最大0.081°、2～5 m深度RMSE最大0.0059 m、信号macro F1最大0.0031だった。旧記録の「FP16で154/315本に深度差の警告」は、161本の判定欄が空白だったため、全件の割合としては不適切だった。今回の再変換では、深度マップを出力する306本のうちFP16で304本、FP32で1本に3画像の画素差警告が出た。集計指標が近くても、局所的な出力差は残る。入口距離回帰の2ブランチにあった12件の一時ソース不一致は学習時のソースで再評価し、今回の全件監査でも不一致0件、主要指標の変化0だった。[再変換・再評価の全記録](reports/tflite_rerun_20261224/README.md)。スマートフォンでの処理時間は、この一括評価では測定していない。
 
-The inventory covers 105 experiment runs, 315 selected checkpoints, and 630 FP32/FP16 TFLite models, including earlier conversions. All 630 model files and hashes were matched to records, and each test used the 1,074-image in-house `final` split. See the [three-seed run means](reports/tflite_backfill_20261224/all_run_means.csv), [per-model metrics](reports/tflite_backfill_20261224/all_model_metrics.csv), and [inventory audit](reports/tflite_backfill_20261224/complete_inventory.json). Model binaries remain in shared `.local` storage and are not included with these CSV files. The FP16 versus FP32 differences in three-seed means were at most 0.081° for angle MAE, 0.0059 m for 2–5 m RMSE, and 0.0031 for signal macro F1 where defined. A three-image PyTorch comparison flagged depth-output drift in 154/315 FP16 models; FP16 weight rounding can cause local differences even when aggregate errors are similar. Prefer FP32 for depth-sensitive use pending a spatial depth-difference check. The 12 source warnings in two entrance-regression branches came from missing or outdated files in the temporary evaluation folder. Re-evaluation with Git sources matching the training hashes cleared all 12 warnings without changing numerical metrics. [Recheck record](reports/tflite_backfill_20261224/source_recheck.json). This evaluation did not measure phone latency.
+The inventory covers 105 runs, 315 selected checkpoints, and 630 FP32/FP16 TFLite models. All files and hashes were matched to records, and each test used the 1,074-image in-house `final` split. See the [previous run means](reports/tflite_backfill_20261224/all_run_means.csv), [per-model metrics](reports/tflite_backfill_20261224/all_model_metrics.csv), and [inventory audit](reports/tflite_backfill_20261224/complete_inventory.json). Model binaries remain in shared `.local` storage. The old claim of 154/315 FP16 depth flags was incomplete because 161 flag fields were blank. The new export checked all 306 models with dense depth and flagged 304 FP16 models and one FP32 model on three images. Aggregate metrics can remain close despite local output differences. The 12 temporary-source warnings in two entrance-regression branches were resolved; the new full audit found zero source mismatches and zero change in reported key metrics. [Complete re-export and re-evaluation](reports/tflite_rerun_20261224/README.md). This evaluation did not measure phone latency.
 
 ## 追加実験の評価結果 / Additional experiment results
 

@@ -1,0 +1,57 @@
+{
+  "branch": "2026-12-15-integrated-mobile-comparison-v1",
+  "run": "integrated_search_depth_mask/runs/gt_raw/cba54ab97556df5a8042",
+  "seed": 44,
+  "checkpoint_sha256": "1e0340d0c8c484c923027dcdcf37d9ba33b83d8aa2e610313818bbd73ade52ae",
+  "final_test_images": 1074,
+  "formats": {
+    "fp32": {
+      "tflite_sha256": "1920ca33e695005ae39014f47f9fbd4bf5f0bb7876eb1f22e362b0d50661c0ab",
+      "all_pixels": {
+        "pixels": 140771328,
+        "mae_m": 1.0441277936267602e-05,
+        "rmse_m": 3.451172446851597e-05,
+        "max_abs_m": 0.0037260055541992188,
+        "fraction_over_0_05m": 0.0,
+        "fraction_over_0_10m": 0.0,
+        "fraction_over_0_50m": 0.0
+      },
+      "sensor_2_5m_pixels": {
+        "pixels": 34380589,
+        "mae_m": 1.676365808166531e-06,
+        "rmse_m": 5.800956929242381e-06,
+        "max_abs_m": 0.0008401870727539062,
+        "fraction_over_0_05m": 0.0,
+        "fraction_over_0_10m": 0.0,
+        "fraction_over_0_50m": 0.0
+      },
+      "median_image_p99_abs_m": 0.00011066079139709396,
+      "p90_image_p99_abs_m": 0.0002346038818359375,
+      "max_image_p99_abs_m": 0.0010820817947387665
+    },
+    "fp16": {
+      "tflite_sha256": "754b3abaf781a49a7fd003a959952b60c8c0f511f9ca49885d573c8aa8832b3e",
+      "all_pixels": {
+        "pixels": 140771328,
+        "mae_m": 0.007661493170044008,
+        "rmse_m": 0.024739984929541606,
+        "max_abs_m": 2.1044883728027344,
+        "fraction_over_0_05m": 0.02652080542992391,
+        "fraction_over_0_10m": 0.010697249371690235,
+        "fraction_over_0_50m": 0.0001684007697931215
+      },
+      "sensor_2_5m_pixels": {
+        "pixels": 34380589,
+        "mae_m": 0.001229286401348622,
+        "rmse_m": 0.003981469840247522,
+        "max_abs_m": 0.3366122245788574,
+        "fraction_over_0_05m": 0.0010891901822857079,
+        "fraction_over_0_10m": 0.0001946738027088483,
+        "fraction_over_0_50m": 0.0
+      },
+      "median_image_p99_abs_m": 0.08480737686157219,
+      "p90_image_p99_abs_m": 0.17702648258209208,
+      "max_image_p99_abs_m": 0.5221898651123031
+    }
+  }
+}

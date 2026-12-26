@@ -1,0 +1,9 @@
+{
+  "selected_old_model_files_removed": 630,
+  "bytes_reclaimed": 10077843468,
+  "gib_reclaimed": 9.386,
+  "fresh_model_files_retained": 630,
+  "unmatched_old_model_files_retained": 104,
+  "test_cache_files_retained": 17,
+  "post_cleanup_audit_errors": 0
+}
