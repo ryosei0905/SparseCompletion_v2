@@ -43,6 +43,8 @@ def load_labels(path, rows):
             raise ValueError(f"Duplicate or non-training signal box: {frame_id}")
         if row["light"] != allowed[frame_id]["light"]:
             raise ValueError(f"Signal label mismatch: {frame_id}")
+        if Path(row["img_path"]).resolve() != Path(allowed[frame_id]["img_path"]).resolve():
+            raise ValueError(f"Signal image mismatch: {frame_id}")
         coords = [float(row[key]) for key in ("x", "y", "w", "h")]
         if any(not 0 <= value <= 1 for value in coords) or coords[2] <= 0 or coords[3] <= 0:
             raise ValueError(f"Invalid normalized signal box: {frame_id}")

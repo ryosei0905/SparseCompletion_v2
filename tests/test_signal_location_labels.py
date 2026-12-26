@@ -11,9 +11,9 @@ from signal_location_labels import FIELDNAMES, load_labels, location_loss
 
 class SignalLocationLabelsTest(unittest.TestCase):
     def test_rejects_test_split_and_accepts_train_labels(self):
-        rows = [dict(frame_id="train-red", split="train", light="Red"),
-                dict(frame_id="train-green", split="train", light="Green"),
-                dict(frame_id="test-red", split="test", light="Red")]
+        rows = [dict(frame_id="train-red", split="train", light="Red", img_path="unused"),
+                dict(frame_id="train-green", split="train", light="Green", img_path="unused"),
+                dict(frame_id="test-red", split="test", light="Red", img_path="unused")]
         with TemporaryDirectory() as directory:
             path = Path(directory) / "boxes.csv"
             with path.open("w", newline="") as stream:
