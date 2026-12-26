@@ -16,6 +16,8 @@ PowerShellでこのブランチの作業フォルダを開く。事前確認: ST
 
 ### 結果
 
+学習前の構造確認では、main-onlyからのモデル全体のパラメータ数は5,704,228 → 5,825,316（+2.1%）。
+
 未学習。精度改善は未確認。
 
 ### 考察
@@ -37,6 +39,8 @@ Concatenate global averages of three encoder stages for the signal head; retain 
 Run START_CONTROLLED_EXPERIMENT.cmd --verify --condition gt/raw for preflight, or START_CONTROLLED_EXPERIMENT.cmd --condition gt/raw to train. Multiple conditions may be specified; no arguments selects all. Training starts manually. Outputs are stored under .local/signal_multiscale_head_v1/.
 
 ### Results
+
+Before training, parameter counts were measured: 5,704,228 to 5,825,316 parameters (+2.1%).
 
 Training has not started; empirical improvement is unknown.
 
