@@ -442,6 +442,25 @@ B2は角度・深度が改善したが信号性能低下、誤Green増加。B1�
 
 B2 improved mean angle/depth but worsened signal quality and false-Green errors; B1 worsened all three means. FP16 depth tolerance exceeded for 6/6 vs FP32 0/6. False-Green counts sum predictions across seeds, not unique frames. Device latency and walking-distance accuracy remain unverified.
 
+## 2026-12-27 5段深度デコーダー（GT/raw） / Five-stage depth decoder (GT/raw)
+
+[実験ブランチ / Experiment branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-27-depth-five-stage-decoder-v1)
+
+B0を維持しRGB skip付き入力解像度段を追加。GT/raw 3 seed×100エポック、1,074枚/seedの独立テスト。選定重み3個とFP32/FP16全6モデルの評価・SHA256照合済み。
+
+Added a full-resolution RGB-skip decoder stage with B0 unchanged; three seeds × 100 epochs, GT/raw only, 1,074 held-out images per seed. Verified three selected checkpoints and six FP32/FP16 TFLite tests/hashes.
+
+| Model | Point-angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 | Red→Green | No-Light→Green |
+|---|---:|---:|---:|---:|---:|
+| main-only | 13.534 | 0.74533 | 0.90568 | 3 | 5 |
+| Five-stage PyTorch | 13.658 | 0.74166 | 0.91448 | 3 | 2 |
+| Five-stage FP32 | 13.65837 | 0.74168 | 0.91448 | 3 | 2 |
+| Five-stage FP16 | 13.66292 | 0.74183 | 0.91448 | 3 | 2 |
+
+深度・信号平均は改善、角度悪化。FP32深度許容値超過0/3、FP16 3/3。誤Greenは3 seedの予測合計。実機速度・入口歩行距離・境界品質は未検証。
+
+Mean depth/signal improved, angle worsened. FP32 depth tolerance exceeded 0/3; FP16 3/3. Counts sum predictions over three seeds. Device latency, walking-distance and boundary quality remain unverified.
+
 ## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
 
 GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
