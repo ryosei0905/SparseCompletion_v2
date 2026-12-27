@@ -386,6 +386,22 @@ English: All 300 epochs, selection (60/75/80), fixed 1,074-image tests and six p
 English: 300 epochs, validation-based selection (72/52/54), 1,074-image tests and all six TFLite evaluations completed; no other conditions run. Combined false-Green 8→5 (repeated seed-frame predictions), but angle MAE worsened in all seeds. No size-stratified signal evidence. FP32 depth-drift flags 0/3, FP16 3/3. Handset performance untested.
 
 
+### 手前2点の座標損失を重視 / Near-point coordinate loss weighting (2026-12-27)
+
+[Experimental branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-27-angle-near-point-weight-v1). Double L1 weights of near-side points 2 and 3, normalize by mean weight; same architecture and protocol.
+
+| Metric / 指標 (3-seed mean) | main-only | PyTorch | FP32 | FP16 |
+|---|---:|---:|---:|---:|
+| Point-derived angle MAE (°) ↓ | 13.534 | 14.195 | 14.195 | 14.197 |
+| 2–5m RMSE (m) ↓ | 0.745333 | 0.774715 | 0.774745 | 0.774703 |
+| Signal macro F1 ↑ | 0.90568 | 0.89643 | 0.89643 | 0.89643 |
+| Red→Green (3-seed sum) ↓ | 3 | 5 | 5 | 5 |
+| No-Light→Green (3-seed sum) ↓ | 5 | 7 | 7 | 7 |
+
+日本語: GT/rawのみ300エポック、選定64/82/79、固定1,074枚のテストおよびFP32/FP16全6モデルの評価完了。他条件は未実施。角度MAE平均悪化、2–5m RMSE全seed悪化、false-Green 8→12で採用非推奨。FP32深度差基準超過0/3、FP16 3/3。実歩行距離・端末速度未評価。
+
+English: All 300 epochs, selected epochs 64/82/79, fixed 1,074-image test and six TFLite evaluations completed; other conditions untested. Angle MAE worsened overall; near-depth RMSE worsened for all seeds, and false-Green predictions increased 8→12 (repeated seed-frame predictions). Do not adopt on this evidence. FP32 depth-drift flags 0/3, FP16 3/3. Walking distance and phone latency untested.
+
 ## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
 
 GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
