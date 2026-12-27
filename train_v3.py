@@ -34,6 +34,8 @@ from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
 from evaluate_v3 import evaluate_model, evaluate_ckpt, print_table
+from experiment_loss import (unsafe_green_penalty, entrance_weighted_keypoint_loss,
+                             predicted_entrance_depth_loss)
 
 VAL_KEYS = ["delta1", "AbsRel", "mean_iou", "light_bal_acc", "kpt_px_idx", "kpt_px_canon", "kpt_spread"]
 
@@ -70,6 +72,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
     has_bbox = hasattr(model, "bbox_head")
     has_height = hasattr(model, "height_head")
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
+    experiment = cfg.get("training_options", {})
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg["lr"] * 10, epochs=cfg["epochs"],
@@ -119,9 +122,20 @@ def train(cfg, *, resume=None, epoch_hook=None):
             if use_det:
                 l_obj, l_bbox, l_kpt, l_light, _, _, iou = detection_loss(
                     out, batch, cfg["w_bbox_l1"], cfg["w_bbox_ciou"])
+                if experiment.get("near_point_weight", 1.0) != 1.0:
+                    l_kpt = entrance_weighted_keypoint_loss(
+                        out["keypoints_reg"], batch["keypoints"], experiment["near_point_weight"])
+                if experiment.get("unsafe_green_penalty", 0.0) > 0:
+                    l_light = l_light + unsafe_green_penalty(
+                        out["light"], batch["light"], experiment["unsafe_green_penalty"])
                 l_h = height_loss(out, batch) if has_height else l_obj.new_zeros(())
                 loss = (loss + cfg["w_obj"] * l_obj + cfg["w_bbox"] * l_bbox + cfg["w_kpt"] * l_kpt
                         + cfg["w_light"] * l_light + cfg["w_height"] * l_h)
+                if experiment.get("predicted_entrance_depth_weight", 0.0) > 0:
+                    l_entry = predicted_entrance_depth_loss(
+                        out["depth"], out["keypoints_reg"], batch["keypoints"],
+                        batch["depth"], batch["depth_mask"])
+                    loss = loss + experiment["predicted_entrance_depth_weight"] * l_entry
                 agg["obj"] += l_obj.item(); agg["bbox"] += l_bbox.item(); agg["iou"] += iou
                 agg["kpt"] += l_kpt.item(); agg["light"] += l_light.item(); agg["height"] += l_h.item()
 
