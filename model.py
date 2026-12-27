@@ -88,7 +88,9 @@ class UpBlock(nn.Module):
 class MultiTaskNet(nn.Module):
     def __init__(self, encoder_name="efficientnet_b0", pretrained=True,
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
-                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True
+                    min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
+                    signal_multiscale=False, full_resolution_depth=False,
+                    signal_hierarchical=False, signal_fpn=False, signal_attention=False
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -97,6 +99,13 @@ class MultiTaskNet(nn.Module):
         self.max_objects = max_objects
         self.min_depth = min_depth
         self.max_depth = max_depth
+        self.signal_multiscale = signal_multiscale
+        self.full_resolution_depth = full_resolution_depth
+        if sum((signal_hierarchical, signal_fpn, signal_attention, signal_multiscale)) > 1:
+            raise ValueError("Choose one signal head")
+        self.signal_hierarchical = signal_hierarchical
+        self.signal_fpn = signal_fpn
+        self.signal_attention = signal_attention
 
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
         d1, d2, d3, d4 = decoder_ch
@@ -105,7 +114,9 @@ class MultiTaskNet(nn.Module):
         self.up2 = UpBlock(d1, c3, d2)
         self.up3 = UpBlock(d2, c2, d3)
         self.up4 = UpBlock(d3, c1, d4)
-        self.depth_head = nn.Conv2d(d4, 1, 1)
+        if full_resolution_depth:
+            self.up5 = UpBlock(d4, 3, 16)
+        self.depth_head = nn.Conv2d(16 if full_resolution_depth else d4, 1, 1)
 
         self.gap = nn.AdaptiveAvgPool2d(1)
         self.head_feat = nn.Sequential(
@@ -117,7 +128,31 @@ class MultiTaskNet(nn.Module):
         self.obj_head    = nn.Linear(256, M)            # objectness per slot
         self.kpt_head    = nn.Linear(256, M * K * 2)    # x,y per keypoint per slot
         self.light_head  = nn.Linear(256, n_light)      # per gambar
+        if signal_multiscale:
+            self.signal_fuse = nn.Sequential(
+                nn.Linear(c3 + c4 + c5, 256), nn.LeakyReLU(inplace=True))
+            self.light_head = nn.Linear(256, n_light)
         self.height_head = nn.Linear(256, 1)            # log(height_cm)
+        if signal_hierarchical:
+            # No-Light=0, Green=1, Red=2. Presence means recognizable color,
+            # not physical absence of a traffic light.
+            del self.light_head
+            self.signal_presence = nn.Linear(256, 1)
+            self.signal_color = nn.Linear(256, 2)
+        if signal_fpn:
+            del self.light_head
+            self.signal_lateral3 = nn.Conv2d(c3, 64, 1)
+            self.signal_lateral4 = nn.Conv2d(c4, 64, 1)
+            self.signal_lateral5 = nn.Conv2d(c5, 64, 1)
+            self.signal_fpn_smooth = nn.Conv2d(64, 64, 3, padding=1)
+            self.signal_fpn_head = nn.Sequential(nn.Flatten(), nn.Linear(64 * 4 * 2, 256),
+                                                 nn.LeakyReLU(inplace=True), nn.Linear(256, n_light))
+        if signal_attention:
+            del self.light_head
+            self.signal_project = nn.Conv2d(c3, 64, 1)
+            self.signal_score = nn.Conv2d(64, 1, 1)
+            self.signal_attention_head = nn.Sequential(nn.Linear(64, 256),
+                                                        nn.LeakyReLU(inplace=True), nn.Linear(256, n_light))
         # Keep the initialization order of the retained heads identical to V3.
         if not predict_height:
             del self.height_head
@@ -134,6 +169,8 @@ class MultiTaskNet(nn.Module):
         d = self.up2(d, f3)
         d = self.up3(d, f2)
         d = self.up4(d, f1)
+        if self.full_resolution_depth:
+            d = self.up5(d, x)
         depth = self.depth_head(d)
         depth = F.interpolate(depth, size=(H, W), mode="bilinear", align_corners=False)
         depth = F.softplus(depth)              # depth > 0 (meter)
@@ -147,7 +184,29 @@ class MultiTaskNet(nn.Module):
 
         obj         = self.obj_head(g).view(B, M)                       # [B,M] logit
         kpt_reg     = torch.sigmoid(self.kpt_head(g)).view(B, M, K, 2)  # [B,M,K,2]
-        light       = self.light_head(g)                                # [B,n_light]
+        if self.signal_hierarchical:
+            presence = self.signal_presence(g).squeeze(1)
+            color = F.log_softmax(self.signal_color(g), dim=1)
+            light = torch.stack((F.logsigmoid(-presence),
+                                 F.logsigmoid(presence) + color[:, 0],
+                                 F.logsigmoid(presence) + color[:, 1]), dim=1)
+        elif self.signal_fpn:
+            p5 = self.signal_lateral5(f5)
+            p4 = self.signal_lateral4(f4) + F.interpolate(p5, size=f4.shape[-2:], mode="nearest")
+            p3 = self.signal_lateral3(f3) + F.interpolate(p4, size=f3.shape[-2:], mode="nearest")
+            light = self.signal_fpn_head(F.adaptive_avg_pool2d(
+                F.leaky_relu(self.signal_fpn_smooth(p3)), (4, 2)))
+        elif self.signal_attention:
+            feature = F.leaky_relu(self.signal_project(f3))
+            weights = self.signal_score(feature).flatten(2).softmax(dim=-1)
+            pooled = (feature.flatten(2) * weights).sum(dim=-1)
+            light = self.signal_attention_head(pooled)
+        elif self.signal_multiscale:
+            light_features = torch.cat([self.gap(feature).flatten(1)
+                                        for feature in (f3, f4, f5)], dim=1)
+            light = self.light_head(self.signal_fuse(light_features))
+        else:
+            light = self.light_head(g)                                   # [B,n_light]
 
         out = {
             "depth": depth, 
