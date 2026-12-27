@@ -18,11 +18,29 @@ PowerShellでこのブランチの作業フォルダを開く。事前確認: ST
 
 ### 結果
 
-未学習。精度改善は未確認。
+GT/rawのみ、seed 42/43/44 ×100（300エポック）を完了。固定テスト1,074枚、検証による選定epoch 88/100/97（main-only 72/69/79）。各100行の学習履歴と選定／評価重みのSHA256一致を確認。他条件は未実施。
+
+| Metric / 指標 (3-seed mean) | main-only | PyTorch | FP32 | FP16 |
+|---|---:|---:|---:|---:|
+| Point-derived angle MAE (°) ↓ | 13.534 | 23.724 | 23.724 | 23.723 |
+| 2–5m RMSE (m) ↓ | 0.745333 | 0.753946 | 0.753972 | 0.754108 |
+| Signal macro F1 ↑ | 0.90568 | 0.74873 | 0.74873 | 0.74873 |
+| Green precision ↑ | 0.92679 | 0.51918 | 0.51918 | 0.51918 |
+| Green recall ↑ | 0.78571 | 0.50794 | 0.50794 | 0.50794 |
+| Red→Green (3-seed sum) ↓ | 3 | 32 | 32 | 32 |
+| No-Light→Green (3-seed sum) ↓ | 5 | 28 | 28 | 28 |
+
+| Seed | Selected epoch | Angle MAE (°), main→candidate | 2–5m RMSE (m), main→candidate | F1, main→candidate |
+|---|---:|---:|---:|---:|
+| 42 | 88 | 12.607→24.645 | 0.7370→0.7372 | 0.90388→0.69973 |
+| 43 | 100 | 14.185→24.008 | 0.7519→0.7515 | 0.90247→0.80547 |
+| 44 | 97 | 13.810→22.519 | 0.7471→0.7731 | 0.91069→0.74100 |
+
+FP32/FP16全6モデルを変換・1,074枚で評価し、バイナリと評価記録のSHA256一致を確認。サイズ約22.83/11.48 MB。検証3画像の最大画像別深度p99差はFP32 0.001071m、FP16 0.494925m（基準超過0/3、3/3モデル）。両形式の混同行列はPyTorchと一致。証拠: `.local/depth_predicted_entrance_v1/predicted-entrance-loss/gt_raw/` の selection_lock.json, test_results.csv, main_only_comparison.json。変換・評価: 実験キューの exports/depth-predicted-entrance-v1, evaluation/depth-predicted-entrance-v1。
 
 ### 考察
 
-正解入口付近に有効値が無い物体は対象外。予測点にも勾配が流れるため角度が悪化し得る。
+角度MAEと信号macro F1は全seed悪化、2–5m RMSEは平均0.0086m悪化。false-Green合計は8→60（seed別予測の合計、固有画像数ではない）。予測点にも勾配を流す入口深度損失がタスク間の競合を増やした可能性はあるが、原因を検証する勾配実験は未実施。正解入口近傍の有効センサ深度がない場合は追加損失の対象外。この固定テストには独立した入口距離・過大推定の評価がないため、目的の距離改善は未確認。本設定は採用非推奨。FP16の集約指標が近くても深度数値差が大きいためFP32を優先。実機速度未測定。
 
 ## English
 
@@ -40,8 +58,26 @@ Run START_CONTROLLED_EXPERIMENT.cmd --verify --condition gt/raw for preflight, o
 
 ### Results
 
-Training has not started; empirical improvement is unknown.
+GT/raw only, all 300 epochs (3 seeds ×100), fixed 1,074-image test; validation-selected epochs 88/100/97 (main-only 72/69/79). Verified 100 history rows per seed and identical selected/evaluation checkpoint SHA256. Other conditions untested.
+
+| Metric / 指標 (3-seed mean) | main-only | PyTorch | FP32 | FP16 |
+|---|---:|---:|---:|---:|
+| Point-derived angle MAE (°) ↓ | 13.534 | 23.724 | 23.724 | 23.723 |
+| 2–5m RMSE (m) ↓ | 0.745333 | 0.753946 | 0.753972 | 0.754108 |
+| Signal macro F1 ↑ | 0.90568 | 0.74873 | 0.74873 | 0.74873 |
+| Green precision ↑ | 0.92679 | 0.51918 | 0.51918 | 0.51918 |
+| Green recall ↑ | 0.78571 | 0.50794 | 0.50794 | 0.50794 |
+| Red→Green (3-seed sum) ↓ | 3 | 32 | 32 | 32 |
+| No-Light→Green (3-seed sum) ↓ | 5 | 28 | 28 | 28 |
+
+| Seed | Selected epoch | Angle MAE (°), main→candidate | 2–5m RMSE (m), main→candidate | F1, main→candidate |
+|---|---:|---:|---:|---:|
+| 42 | 88 | 12.607→24.645 | 0.7370→0.7372 | 0.90388→0.69973 |
+| 43 | 100 | 14.185→24.008 | 0.7519→0.7515 | 0.90247→0.80547 |
+| 44 | 97 | 13.810→22.519 | 0.7471→0.7731 | 0.91069→0.74100 |
+
+All six FP32/FP16 TFLite models converted and evaluated on the full 1,074-image test; binary/evaluation SHA256 verified. Size approximately 22.83/11.48 MB. Maximum per-image depth p99 error over three validation inputs: FP32 0.001071m; FP16 0.494925m (criterion exceeded for 0/3 and 3/3 models). Confusion matrices match PyTorch in both formats. Evidence: `.local/depth_predicted_entrance_v1/predicted-entrance-loss/gt_raw/` (selection_lock.json, test_results.csv, main_only_comparison.json); queue exports/depth-predicted-entrance-v1 and evaluation/depth-predicted-entrance-v1.
 
 ### Discussion
 
-Objects without valid sensor depth are excluded; point gradients may harm angle accuracy.
+Angle MAE and signal macro F1 deteriorated in all seeds; mean 2–5m RMSE worsened by 0.0086m. Combined false-Green predictions rose from 8 to 60 (repeated seed-frame predictions, not unique images). Gradients through predicted points may contribute to task interference, but no gradient diagnostic was run. Objects without valid sensor depth near the annotated entrance are excluded from the added loss. This test does not independently evaluate entrance-distance error or overestimation, so the intended benefit is unverified. Do not adopt this setting. Prefer FP32 despite close aggregate FP16 metrics because of local depth drift. Handset latency unmeasured.
