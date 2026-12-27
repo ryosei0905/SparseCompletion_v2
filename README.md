@@ -402,6 +402,24 @@ English: 300 epochs, validation-based selection (72/52/54), 1,074-image tests an
 
 English: All 300 epochs, selected epochs 64/82/79, fixed 1,074-image test and six TFLite evaluations completed; other conditions untested. Angle MAE worsened overall; near-depth RMSE worsened for all seeds, and false-Green predictions increased 8→12 (repeated seed-frame predictions). Do not adopt on this evidence. FP32 depth-drift flags 0/3, FP16 3/3. Walking distance and phone latency untested.
 
+### 予測入口での深度損失 / Depth loss at predicted entrance (2026-12-27)
+
+[Experimental branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-27-depth-predicted-entrance-v1). Add 0.5-weight Smooth L1 between depth sampled at differentiable predicted near-side midpoint and median valid sensor depth near annotated entrance; exclude 0.001m missing-value floor from added loss.
+
+| Metric / 指標 (3-seed mean) | main-only | PyTorch | FP32 | FP16 |
+|---|---:|---:|---:|---:|
+| Point-derived angle MAE (°) ↓ | 13.534 | 23.724 | 23.724 | 23.723 |
+| 2–5m RMSE (m) ↓ | 0.745333 | 0.753946 | 0.753972 | 0.754108 |
+| Signal macro F1 ↑ | 0.90568 | 0.74873 | 0.74873 | 0.74873 |
+| Green precision ↑ | 0.92679 | 0.51918 | 0.51918 | 0.51918 |
+| Green recall ↑ | 0.78571 | 0.50794 | 0.50794 | 0.50794 |
+| Red→Green (3-seed sum) ↓ | 3 | 32 | 32 | 32 |
+| No-Light→Green (3-seed sum) ↓ | 5 | 28 | 28 | 28 |
+
+日本語: GT/raw 300エポック、選定88/100/97、固定1,074枚のテストとFP32/FP16全6評価完了。他条件未実施。角度・信号F1全seed悪化、false-Green 8→60、近距離RMSE平均悪化。入口距離の過大推定低減は直接評価していないため未確認、採用非推奨。FP32深度差基準超過0/3、FP16 3/3（最大画像別p99差0.495m）。実機速度未測定。
+
+English: 300 epochs, validation selection 88/100/97, fixed 1,074-image tests and six TFLite evaluations completed; other conditions untested. Angle and signal F1 deteriorated in every seed; false-Green predictions 8→60 and mean near-depth RMSE worsened. No direct entrance-distance/overestimation evaluation; intended benefit unverified. Do not adopt. FP32 depth-drift flags 0/3, FP16 3/3 (max image-wise p99 discrepancy 0.495m). Handset latency unmeasured.
+
 ## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
 
 GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
