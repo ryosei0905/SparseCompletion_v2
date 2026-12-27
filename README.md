@@ -461,6 +461,57 @@ Added a full-resolution RGB-skip decoder stage with B0 unchanged; three seeds ×
 
 Mean depth/signal improved, angle worsened. FP32 depth tolerance exceeded 0/3; FP16 3/3. Counts sum predictions over three seeds. Device latency, walking-distance and boundary quality remain unverified.
 
+### signal-hierarchical-v1 — GT/raw
+
+[Branch / 詳細なseed別結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-28-signal-hierarchical-v1)
+
+Macro F1 0.9057 → 0.8881; angle MAE 13.5340 → 14.0559°; 2–5 m RMSE 0.7453 → 0.7303 m; Green precision 0.9268 → 0.8631, recall 0.7857 → 0.7381; Red→Green 3→5, No-Light→Green 5→10 (total 8→15). 信号F1は悪化、誤Green総数は増加。固定testの比較は探索的な結果であり実環境の誘導安全性を保証しない。TFLiteはPC上のCPU評価でありスマートフォンの速度は未測定。
+
+実行上の問題：学習の中断は確認されなかった。固定test後の比較集計でlight_cmがlistであるため型エラーが発生し、保存済みCSVを独立集計して復旧した。学習ソース・重みの変更や再学習なし。 初回ONNX変換はLog(Sigmoid)の数値飽和で−infが生じ失敗。変換時だけ数学的に等価な安定log-sigmoidに置換し、未変更のPyTorch出力との照合を実施。許容誤差は緩和していない。
+
+Macro F1 0.9057 → 0.8881; angle MAE 13.5340 → 14.0559°; 2–5 m RMSE 0.7453 → 0.7303 m; Green precision 0.9268 → 0.8631, recall 0.7857 → 0.7381; Red→Green 3→5, No-Light→Green 5→10 (total 8→15). Macro F1 worsened, angle MAE worsened, depth improved. False-Green total worsened; this fixed test comparison is exploratory and does not establish real-world guidance safety. TFLite CPU desktop evaluation only; phone performance unmeasured.
+
+Execution issues: No training interruption observed. The comparison script failed after fixed-test evaluation because light_cm was already a list; comparison was reconstructed from validated saved CSVs without retraining or modifying the training sources. Initial ONNX export failed because Log(Sigmoid) saturated to −inf; export-only stable log-sigmoid rewrite, checked against the unmodified PyTorch reference. No thresholds were relaxed.
+
+| Metric (main-only → experiment) | seed 42 | seed 43 | seed 44 | 3-seed mean |
+|---|---:|---:|---:|---:|
+| 2-point angle MAE (deg) | 12.6068 → 13.7562 | 14.1850 → 14.2937 | 13.8100 → 14.1180 | 13.5340 → 14.0559 |
+| 2–5 m depth RMSE (m) | 0.7370 → 0.7512 | 0.7519 → 0.7311 | 0.7471 → 0.7087 | 0.7453 → 0.7303 |
+| Macro F1 | 0.9039 → 0.8820 | 0.9025 → 0.8907 | 0.9107 → 0.8915 | 0.9057 → 0.8881 |
+| No-Light precision | 0.9833 → 0.9802 | 0.9783 → 0.9762 | 0.9783 → 0.9804 | 0.9800 → 0.9789 |
+| No-Light recall | 0.9916 → 0.9916 | 0.9968 → 0.9937 | 0.9968 → 0.9968 | 0.9951 → 0.9940 |
+| No-Light f1 | 0.9874 → 0.9859 | 0.9875 → 0.9849 | 0.9875 → 0.9885 | 0.9875 → 0.9864 |
+| Green precision | 0.9000 → 0.8205 | 0.9375 → 0.8571 | 0.9429 → 0.9118 | 0.9268 → 0.8631 |
+| Green recall | 0.8571 → 0.7619 | 0.7143 → 0.7143 | 0.7857 → 0.7381 | 0.7857 → 0.7381 |
+| Green f1 | 0.8780 → 0.7901 | 0.8108 → 0.7792 | 0.8571 → 0.8158 | 0.8487 → 0.7950 |
+| Red precision | 0.8800 → 0.9178 | 0.9589 → 0.9718 | 0.9571 → 0.9178 | 0.9320 → 0.9358 |
+| Red recall | 0.8148 → 0.8272 | 0.8642 → 0.8519 | 0.8272 → 0.8272 | 0.8354 → 0.8354 |
+| Red f1 | 0.8462 → 0.8701 | 0.9091 → 0.9079 | 0.8874 → 0.8701 | 0.8809 → 0.8827 |
+| Red → Green | 1 → 3 | 1 → 1 | 1 → 1 | 1.00 → 1.67 |
+| No-Light → Green | 3 → 4 | 1 → 4 | 1 → 2 | 1.67 → 3.33 |
+
+| Metric (3-seed mean) | PyTorch | FP32 TFLite | FP16 TFLite |
+|---|---:|---:|---:|
+| 2-point angle MAE (deg) | 14.0559 | 14.0560 | 14.0453 |
+| 2–5 m depth RMSE (m) | 0.7303 | 0.7304 | 0.7303 |
+| Macro F1 | 0.8881 | 0.8881 | 0.8872 |
+| No-Light precision | 0.9789 | 0.9789 | 0.9786 |
+| No-Light recall | 0.9940 | 0.9940 | 0.9940 |
+| No-Light f1 | 0.9864 | 0.9864 | 0.9863 |
+| Green precision | 0.8631 | 0.8631 | 0.8631 |
+| Green recall | 0.7381 | 0.7381 | 0.7381 |
+| Green f1 | 0.7950 | 0.7950 | 0.7950 |
+| Red precision | 0.9358 | 0.9358 | 0.9354 |
+| Red recall | 0.8354 | 0.8354 | 0.8313 |
+| Red f1 | 0.8827 | 0.8827 | 0.8803 |
+| Red → Green | 1.6667 | 1.6667 | 1.6667 |
+| No-Light → Green | 3.3333 | 3.3333 | 3.3333 |
+| Red → Green (sum) | 5 | 5 | 5 |
+| No-Light → Green (sum) | 10 | 10 | 10 |
+| Max image depth p99 abs difference vs PyTorch (m) | — | 0.000622 | 0.123077 |
+| Depth parity tolerance exceeded (seeds) | — | 0/3 | 3/3 |
+| Mean model size (MB, decimal) | — | 22.83 | 11.49 |
+
 ## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
 
 GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
