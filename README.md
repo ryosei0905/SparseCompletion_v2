@@ -420,6 +420,28 @@ English: All 300 epochs, selected epochs 64/82/79, fixed 1,074-image test and si
 
 English: 300 epochs, validation selection 88/100/97, fixed 1,074-image tests and six TFLite evaluations completed; other conditions untested. Angle and signal F1 deteriorated in every seed; false-Green predictions 8→60 and mean near-depth RMSE worsened. No direct entrance-distance/overestimation evaluation; intended benefit unverified. Do not adopt. FP32 depth-drift flags 0/3, FP16 3/3 (max image-wise p99 discrepancy 0.495m). Handset latency unmeasured.
 
+## 2026-12-27 EfficientNet-B1/B2（GT/raw） / EfficientNet-B1/B2 (GT/raw)
+
+[実験ブランチ / Experiment branch](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-27-encoder-efficientnet-b1-b2-v1)
+
+B0対照からencoderのみ変更し、B1/B2各3 seed×100、計600エポック。GT/rawのみ、独立テスト1,074枚/seed。選定重み・12 TFLiteモデル（FP32/FP16）の全テストとSHA256検証完了。
+
+Only the encoder was replaced relative to B0; both B1/B2 completed three seeds × 100 epochs, 600 total. GT/raw only; 1,074 held-out images per seed. Verified selected checkpoints and all 12 FP32/FP16 TFLite tests and hashes.
+
+| Model | Point-angle MAE (°) | 2–5 m RMSE (m) | Signal macro F1 | Red→Green | No-Light→Green |
+|---|---:|---:|---:|---:|---:|
+| B0 main-only | 13.534 | 0.74533 | 0.90568 | 3 | 5 |
+| B1 PyTorch | 13.872 | 0.75416 | 0.87472 | 3 | 13 |
+| B2 PyTorch | 12.900 | 0.73156 | 0.87927 | 5 | 14 |
+| B1 FP32 | 13.87167 | 0.75417 | 0.87472 | 3 | 13 |
+| B1 FP16 | 13.87631 | 0.75424 | 0.87472 | 3 | 13 |
+| B2 FP32 | 12.90035 | 0.73157 | 0.87927 | 5 | 14 |
+| B2 FP16 | 12.89729 | 0.73160 | 0.87927 | 5 | 14 |
+
+B2は角度・深度が改善したが信号性能低下、誤Green増加。B1も3指標平均が悪化。FP16は深度許容値超過6/6、FP32は0/6。誤Greenは3 seedの予測合計。端末速度・実歩行距離は未検証。
+
+B2 improved mean angle/depth but worsened signal quality and false-Green errors; B1 worsened all three means. FP16 depth tolerance exceeded for 6/6 vs FP32 0/6. False-Green counts sum predictions across seeds, not unique frames. Device latency and walking-distance accuracy remain unverified.
+
 ## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
 
 GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
