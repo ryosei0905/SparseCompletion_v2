@@ -27,6 +27,7 @@ from local_runtime import configure_runtime, profile
 configure_runtime()
 import torch
 from torch.utils.data import DataLoader
+from torch.nn import functional as F
 
 from dataset import CrossingDataset, collate_fn
 from model import MultiTaskNet
@@ -36,6 +37,8 @@ from train_teacher_only import depth_loss_teacher_only
 from evaluate_v3 import evaluate_model, evaluate_ckpt, print_table
 from experiment_loss import (unsafe_green_penalty, entrance_weighted_keypoint_loss,
                              predicted_entrance_depth_loss, hard_negative_light_loss)
+from training_methods import ScoreMemory, FeatureMemory, partial_auc_loss, supervised_contrastive_loss
+from external_signal import ExternalImages, SignalBatch
 
 VAL_KEYS = ["delta1", "AbsRel", "mean_iou", "light_bal_acc", "kpt_px_idx", "kpt_px_canon", "kpt_spread"]
 
@@ -69,10 +72,24 @@ def train(cfg, *, resume=None, epoch_hook=None):
     torch.manual_seed(cfg["seed"])
     model = MultiTaskNet(encoder_name=cfg["encoder_name"], pretrained=cfg["pretrained"] and resume is None,
                          max_objects=cfg["max_objects"], **cfg.get("model_options", {})).to(device)
+    transfer_path = cfg.get("training_options", {}).get("signal_pretrain_state")
+    if transfer_path and resume is None:
+        transfer = torch.load(transfer_path, map_location=device, weights_only=True)
+        expected = {key for key in model.state_dict()
+                    if key.startswith(("encoder.", "head_feat.", "light_head."))}
+        if set(transfer) != expected:
+            raise ValueError("Signal pretraining checkpoint does not match the target model")
+        model.load_state_dict(transfer, strict=False)
     has_bbox = hasattr(model, "bbox_head")
     has_height = hasattr(model, "height_head")
     depth_fn = {"softdelta": SoftDeltaLoss, "silog": SILogLoss}[cfg["depth_loss_name"]]().to(device)
     experiment = cfg.get("training_options", {})
+    external_batches = None
+    if experiment.get("external_signal_manifest"):
+        manifest = json.loads(Path(experiment["external_signal_manifest"]).read_text(encoding="utf-8"))
+        records = [r for r in manifest["records"] if r["split"] == "train"]
+        images = ExternalImages(records, Path(experiment["external_signal_images"]))
+        external_batches = SignalBatch(images, cfg["seed"])
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=cfg["lr"] * 10, epochs=cfg["epochs"],
@@ -99,6 +116,7 @@ def train(cfg, *, resume=None, epoch_hook=None):
                   data_sha256={p:hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in [cfg['csv_path'],cfg['coco_json']]})
     (log_dir/f'{name}_config.json').write_text(json.dumps(metadata,indent=2),encoding='utf-8',newline='\n')
     for epoch in range(start, cfg["epochs"]):
+        score_memory, feature_memory = ScoreMemory(), FeatureMemory()
         t0 = time.time()
         if sampler_rng is not None:
             sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)
@@ -106,11 +124,18 @@ def train(cfg, *, resume=None, epoch_hook=None):
         use_det = epoch >= cfg["detection_start_epoch"]
         agg = {k: 0.0 for k in ["total", "depth", "obj", "bbox", "iou", "kpt", "light", "height"]}
         n = 0
+        external_iter = iter(external_batches.batches(epoch, len(dl))) if external_batches and use_det else None
         for batch in dl:
             for k in batch:
                 if torch.is_tensor(batch[k]):
                     batch[k] = batch[k].to(device, non_blocking=True)
-            out = model(batch["image"])
+            if external_iter is not None:
+                outside_image, outside_label = next(external_iter)
+                outside_image = outside_image.to(device, non_blocking=True)
+                outside_label = outside_label.to(device, non_blocking=True)
+                out = model(batch["image"], external_images=outside_image)
+            else:
+                out = model(batch["image"])
 
             if use_teacher:
                 l_depth, _, _ = depth_loss_teacher_only(depth_fn, out["depth"], batch)
@@ -133,9 +158,29 @@ def train(cfg, *, resume=None, epoch_hook=None):
                         out["light"], batch["light"],
                         fraction=experiment["hard_negative_fraction"],
                         weight=experiment["hard_negative_weight"])
+                if experiment.get("partial_auc_weight", 0.0) > 0:
+                    l_light = l_light + experiment["partial_auc_weight"] * partial_auc_loss(
+                        out["light"], batch["light"], score_memory)
+                if experiment.get("contrastive_weight", 0.0) > 0:
+                    l_light = l_light + experiment["contrastive_weight"] * supervised_contrastive_loss(
+                        out["signal_embedding"], batch["light"], feature_memory)
                 l_h = height_loss(out, batch) if has_height else l_obj.new_zeros(())
                 loss = (loss + cfg["w_obj"] * l_obj + cfg["w_bbox"] * l_bbox + cfg["w_kpt"] * l_kpt
                         + cfg["w_light"] * l_light + cfg["w_height"] * l_h)
+                if hasattr(model, "task_balance"):
+                    tasks = torch.stack((cfg["w_depth"] * l_depth,
+                                         cfg["w_obj"] * l_obj + cfg["w_kpt"] * l_kpt,
+                                         cfg["w_light"] * l_light))
+                    if model.task_balance.mode == "gradnorm":
+                        shared = next(model.encoder.parameters())
+                        norms = torch.stack([
+                            torch.autograd.grad(item, shared, retain_graph=True)[0].norm().detach()
+                            for item in tasks])
+                        model.task_balance.gradnorm_update(norms, tasks)
+                    loss = model.task_balance.weighted(tasks)
+                if external_iter is not None:
+                    loss = loss + experiment["external_signal_weight"] * F.cross_entropy(
+                        out["external_light"], outside_label)
                 if experiment.get("predicted_entrance_depth_weight", 0.0) > 0:
                     l_entry = predicted_entrance_depth_loss(
                         out["depth"], out["keypoints_reg"], batch["keypoints"],
@@ -149,6 +194,22 @@ def train(cfg, *, resume=None, epoch_hook=None):
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 10.0,error_if_nonfinite=True)
             opt.step(); sched.step()
+            if use_det and hasattr(model, "task_balance") and model.task_balance.mode == "famo":
+                model.eval()
+                with torch.no_grad():
+                    after_out = model(batch["image"])
+                    if use_teacher:
+                        after_depth, _, _ = depth_loss_teacher_only(depth_fn, after_out["depth"], batch)
+                    else:
+                        after_depth, _, _ = depth_loss_fn(depth_fn, after_out["depth"], batch, w_teacher=0.0)
+                    after_obj, _, after_kpt, after_light, _, _, _ = detection_loss(
+                        after_out, batch, cfg["w_bbox_l1"], cfg["w_bbox_ciou"])
+                    after_tasks = torch.stack((
+                        cfg["w_depth"] * after_depth,
+                        cfg["w_obj"] * after_obj + cfg["w_kpt"] * after_kpt,
+                        cfg["w_light"] * after_light))
+                    model.task_balance.famo_update(tasks, after_tasks)
+                model.train()
             agg["total"] += loss.item(); n += 1
             if cfg.get("max_steps") and n >= cfg["max_steps"]:
                 break

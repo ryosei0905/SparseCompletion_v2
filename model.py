@@ -18,6 +18,7 @@ Ganti encoder cukup dengan mengganti string `encoder_name`.
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from training_methods import TaskBalance
 
 
 # ------------------------------------------------------------
@@ -90,7 +91,9 @@ class MultiTaskNet(nn.Module):
                     n_light=3, n_keypoints=4, max_objects=4, decoder_ch=(256, 128, 64, 32), 
                     min_depth=1e-3, max_depth=20.0, predict_height=True, predict_bbox=True,
                     signal_multiscale=False, full_resolution_depth=False,
-                    signal_hierarchical=False, signal_fpn=False, signal_attention=False
+                    signal_hierarchical=False, signal_fpn=False, signal_attention=False,
+                    signal_separate_projection=False, signal_embedding=False,
+                    task_balancing=None
                     ):
         super().__init__()
         self.encoder, enc_chs, self.enc_src = build_encoder(encoder_name, pretrained)
@@ -106,6 +109,10 @@ class MultiTaskNet(nn.Module):
         self.signal_hierarchical = signal_hierarchical
         self.signal_fpn = signal_fpn
         self.signal_attention = signal_attention
+        self.signal_separate_projection = signal_separate_projection
+        self.signal_embedding = signal_embedding
+        if task_balancing:
+            self.task_balance = TaskBalance(task_balancing)
 
         c5, c4, c3, c2, c1 = enc_chs[-1], enc_chs[-2], enc_chs[-3], enc_chs[-4], enc_chs[-5]
         d1, d2, d3, d4 = decoder_ch
@@ -133,6 +140,9 @@ class MultiTaskNet(nn.Module):
                 nn.Linear(c3 + c4 + c5, 256), nn.LeakyReLU(inplace=True))
             self.light_head = nn.Linear(256, n_light)
         self.height_head = nn.Linear(256, 1)            # log(height_cm)
+        if signal_separate_projection:
+            self.signal_projection = nn.Sequential(nn.Linear(c5, 256),
+                                                   nn.LeakyReLU(inplace=True))
         if signal_hierarchical:
             # No-Light=0, Green=1, Red=2. Presence means recognizable color,
             # not physical absence of a traffic light.
@@ -159,9 +169,17 @@ class MultiTaskNet(nn.Module):
         if not predict_bbox:
             del self.bbox_head
 
-    def forward(self, x, height_cm=None, use_geometry=False):
+    def forward(self, x, height_cm=None, use_geometry=False, *, external_images=None):
         H, W = x.shape[-2:]
-        feats = self.encoder(x)                # list 5 feature multi-skala
+        B = x.shape[0]
+        if external_images is None:
+            feats = self.encoder(x)
+            external_light = None
+        else:
+            mixed = self.encoder(torch.cat((x, external_images), dim=0))
+            feats = [feature[:B] for feature in mixed]
+            outside = self.gap(mixed[-1][B:]).flatten(1)
+            external_light = self.light_head(self.head_feat(outside))
         f1, f2, f3, f4, f5 = feats[-5], feats[-4], feats[-3], feats[-2], feats[-1]
 
         # ----- depth decoder -----
@@ -179,7 +197,6 @@ class MultiTaskNet(nn.Module):
         # ----- global head -----
         g = self.gap(f5).flatten(1)
         g = self.head_feat(g)
-        B = x.shape[0]
         M, K = self.max_objects, self.n_keypoints
 
         obj         = self.obj_head(g).view(B, M)                       # [B,M] logit
@@ -205,6 +222,8 @@ class MultiTaskNet(nn.Module):
             light_features = torch.cat([self.gap(feature).flatten(1)
                                         for feature in (f3, f4, f5)], dim=1)
             light = self.light_head(self.signal_fuse(light_features))
+        elif self.signal_separate_projection:
+            light = self.light_head(self.signal_projection(self.gap(f5).flatten(1)))
         else:
             light = self.light_head(g)                                   # [B,n_light]
 
@@ -214,6 +233,10 @@ class MultiTaskNet(nn.Module):
             "keypoints_reg": kpt_reg, 
             "light": light,
         }
+        if external_light is not None:
+            out["external_light"] = external_light
+        if self.signal_embedding and self.training:
+            out["signal_embedding"] = g
         if hasattr(self, "bbox_head"):
             out["bbox"] = torch.sigmoid(self.bbox_head(g)).view(B, M, 4)
         if hasattr(self, "height_head"):
