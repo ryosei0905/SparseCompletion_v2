@@ -822,6 +822,57 @@ Execution issues: The comparison script failed after fixed-test evaluation becau
 | Depth parity tolerance exceeded (seeds) | — | 0/3 | 3/3 |
 | Mean model size (MB, decimal) | — | 22.83 | 11.48 |
 
+### signal-color-difference-v1 — GT/raw
+
+[Branch / 詳細なseed別結果](https://github.com/ryosei0905/SparseCompletion_v2/tree/2026-12-29-signal-color-difference-v1)
+
+色処理条件：固定赤–シアン差の補正、delta 0.15。TFLiteは同じ固定補正（リサイズ・色変換・1回のみ正規化）を施したRGB float32入力が必要であり、補正処理はモデル内に含まれない。Macro F1 0.9057 → 0.8881; angle MAE 13.5340 → 14.0666°; 2–5 m RMSE 0.7453 → 0.7226 m; Green precision 0.9268 → 0.8826, recall 0.7857 → 0.7302; Red→Green 3→3, No-Light→Green 5→9 (total 8→12). 信号F1は悪化、誤Green総数は増加。固定testの比較は探索的な結果であり実環境の誘導安全性を保証しない。TFLiteはPC上のCPU評価でありスマートフォンの速度は未測定。
+
+実行上の問題：学習の中断は確認されなかった。固定test後の比較集計でlight_cmがlistであるため型エラーが発生し、保存済みCSVを独立集計して復旧した。学習ソース・重みの変更や再学習なし。
+
+Color profile: fixed red–cyan difference adjustment, delta 0.15. TFLite expects RGB float32 after the same fixed preprocessing (resize, color transform, normalize once); the transform is not embedded in the model. Macro F1 0.9057 → 0.8881; angle MAE 13.5340 → 14.0666°; 2–5 m RMSE 0.7453 → 0.7226 m; Green precision 0.9268 → 0.8826, recall 0.7857 → 0.7302; Red→Green 3→3, No-Light→Green 5→9 (total 8→12). Macro F1 worsened, angle MAE worsened, depth improved. False-Green total worsened; this fixed test comparison is exploratory and does not establish real-world guidance safety. TFLite CPU desktop evaluation only; phone performance unmeasured.
+
+Execution issues: The comparison script failed after fixed-test evaluation because light_cm was already a list; comparison was reconstructed from validated saved CSVs without retraining or modifying the training sources.
+
+| Metric (main-only → experiment) | seed 42 | seed 43 | seed 44 | 3-seed mean |
+|---|---:|---:|---:|---:|
+| 2-point angle MAE (deg) | 12.6068 → 13.5862 | 14.1850 → 14.4025 | 13.8100 → 14.2110 | 13.5340 → 14.0666 |
+| 2–5 m depth RMSE (m) | 0.7370 → 0.7294 | 0.7519 → 0.7188 | 0.7471 → 0.7196 | 0.7453 → 0.7226 |
+| Macro F1 | 0.9039 → 0.9183 | 0.9025 → 0.8598 | 0.9107 → 0.8863 | 0.9057 → 0.8881 |
+| No-Light precision | 0.9833 → 0.9823 | 0.9783 → 0.9742 | 0.9783 → 0.9793 | 0.9800 → 0.9786 |
+| No-Light recall | 0.9916 → 0.9937 | 0.9968 → 0.9937 | 0.9968 → 0.9947 | 0.9951 → 0.9940 |
+| No-Light f1 | 0.9874 → 0.9880 | 0.9875 → 0.9839 | 0.9875 → 0.9870 | 0.9875 → 0.9863 |
+| Green precision | 0.9000 → 0.9000 | 0.9375 → 0.8387 | 0.9429 → 0.9091 | 0.9268 → 0.8826 |
+| Green recall | 0.8571 → 0.8571 | 0.7143 → 0.6190 | 0.7857 → 0.7143 | 0.7857 → 0.7302 |
+| Green f1 | 0.8780 → 0.8780 | 0.8108 → 0.7123 | 0.8571 → 0.8000 | 0.8487 → 0.7968 |
+| Red precision | 0.8800 → 0.9444 | 0.9589 → 0.9315 | 0.9571 → 0.9067 | 0.9320 → 0.9275 |
+| Red recall | 0.8148 → 0.8395 | 0.8642 → 0.8395 | 0.8272 → 0.8395 | 0.8354 → 0.8395 |
+| Red f1 | 0.8462 → 0.8889 | 0.9091 → 0.8831 | 0.8874 → 0.8718 | 0.8809 → 0.8813 |
+| Red → Green | 1 → 1 | 1 → 1 | 1 → 1 | 1.00 → 1.00 |
+| No-Light → Green | 3 → 3 | 1 → 4 | 1 → 2 | 1.67 → 3.00 |
+
+| Metric (3-seed mean) | PyTorch | FP32 TFLite | FP16 TFLite |
+|---|---:|---:|---:|
+| 2-point angle MAE (deg) | 14.0666 | 14.0666 | 14.0592 |
+| 2–5 m depth RMSE (m) | 0.7226 | 0.7226 | 0.7226 |
+| Macro F1 | 0.8881 | 0.8881 | 0.8893 |
+| No-Light precision | 0.9786 | 0.9786 | 0.9786 |
+| No-Light recall | 0.9940 | 0.9940 | 0.9944 |
+| No-Light f1 | 0.9863 | 0.9863 | 0.9864 |
+| Green precision | 0.8826 | 0.8826 | 0.8919 |
+| Green recall | 0.7302 | 0.7302 | 0.7302 |
+| Green f1 | 0.7968 | 0.7968 | 0.8001 |
+| Red precision | 0.9275 | 0.9275 | 0.9275 |
+| Red recall | 0.8395 | 0.8395 | 0.8395 |
+| Red f1 | 0.8813 | 0.8813 | 0.8813 |
+| Red → Green | 1.0000 | 1.0000 | 1.0000 |
+| No-Light → Green | 3.0000 | 3.0000 | 2.6667 |
+| Red → Green (sum) | 3 | 3 | 3 |
+| No-Light → Green (sum) | 9 | 9 | 8 |
+| Max image depth p99 abs difference vs PyTorch (m) | — | 0.001072 | 0.104963 |
+| Depth parity tolerance exceeded (seeds) | — | 0/3 | 3/3 |
+| Mean model size (MB, decimal) | — | 22.83 | 11.48 |
+
 ## 学習済みモデルのTFLite評価 / Trained TFLite evaluation
 
 GT/rawで学習済みの統合V3/V4共通1位と、EfficientNet-B0＋軽量デコーダーを比較した。seed 42・43・44の検証選定重みをFP32とFP16の両方に変換し、自前テスト1,074枚とImVisibleテスト1,044枚で評価した。F1はmacro平均。
