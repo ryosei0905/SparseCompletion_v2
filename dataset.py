@@ -45,7 +45,8 @@ class CrossingDataset(Dataset):
     def __init__(self, csv_path, split, coco_json,
                     use_teacher=False, max_objects=4, img_size=IMG_SIZE,
                     depth_scale=DEPTH_SCALE, depth_min=0.001, depth_max=20.0,
-                    transform=None, kpt_order="raw", return_raw_keypoints=False):
+                    transform=None, kpt_order="raw", return_raw_keypoints=False,
+                    color_schedule=None):
         # kpt_order: "raw"       = urutan keypoint apa adanya dari anotasi COCO
         #            "canonical" = diurutkan ulang ke [TL, TR, BL, BR] (kpt_order.py)
         assert kpt_order in ("raw", "canonical"), kpt_order
@@ -57,6 +58,7 @@ class CrossingDataset(Dataset):
         self.depth_scale = depth_scale
         self.depth_min, self.depth_max = depth_min, depth_max
         self.transform = transform
+        self.color_schedule = color_schedule
 
         # --- anotasi dari coco (bbox/keypoint), diindeks per frame_id ---
         with open(coco_json, encoding="utf-8-sig") as f:
@@ -94,7 +96,10 @@ class CrossingDataset(Dataset):
 
         # image [0,1]
         img = Image.open(r["img_path"]).convert("RGB").resize((Wt, Ht), Image.BILINEAR)
-        img = torch.from_numpy(np.asarray(img, dtype=np.float32) / 255.0).permute(2, 0, 1)
+        pixels = np.asarray(img)
+        if self.color_schedule is not None:
+            pixels = self.color_schedule.apply(pixels, i)
+        img = torch.from_numpy(pixels.astype(np.float32) / 255.0).permute(2, 0, 1)
 
         # GT sensor depth + mask
         depth = self._load_depth_npy(r["depth_path"]) * self.depth_scale

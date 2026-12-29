@@ -109,7 +109,7 @@ def select(history, reference):
 
 
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
-               model_options=None, training_options=None, encoder_name=None):
+               model_options=None, training_options=None, encoder_name=None, color_profile=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -128,6 +128,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
         cfg["training_options"] = training_options
     if encoder_name is not None:
         cfg["encoder_name"] = encoder_name
+    if color_profile is not None:
+        cfg["color_profile"] = color_profile
     if state:
         # An interruption can leave a CSV row ahead of the last committed resume state.
         logs = folder / (run_name(cfg) + ".csv")
@@ -157,7 +159,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
     return history, weights, run_name(cfg)
 
 
-def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None, model_options=None):
+def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None,
+             model_options=None, color_profile=None):
     output_root = output_root or RESULTS
     if reference is None:
         reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
@@ -194,7 +197,7 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
             temporary.write_bytes(checkpoint.read_bytes())
             temporary.replace(selected)
         result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True,
-                               model_options=model_options)
+                               model_options=model_options, color_profile=color_profile)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",

@@ -11,6 +11,7 @@ import torch
 import aux_ablation
 import final_baseline as baseline
 from experiment_config import EXPERIMENT_SLUG, VARIANTS
+from color_processing import FIXED, PROFILES
 
 
 def reference_for(condition, dataset, reference_root):
@@ -78,12 +79,17 @@ def main():
                 model_options = {"predict_bbox": False, "predict_height": False,
                                  **spec.get("model_options", {})}
                 training_options = spec.get("training_options", {})
+                color_profile = spec["color_profile"]
+                if color_profile not in PROFILES:
+                    raise ValueError(color_profile)
                 encoder_name = spec.get("encoder_name", "efficientnet_b0")
                 csv_path = baseline.prepare_run(
                     folder, teacher_rows if source == "pseudo" else rows, dataset,
-                    extra_sources=("controlled_experiment.py", "experiment_config.py", "experiment_loss.py"),
+                    extra_sources=("controlled_experiment.py", "experiment_config.py", "experiment_loss.py",
+                                   "color_processing.py"),
                     depth_source=source, kpt_order=order, model_options=model_options,
                     training_options=training_options, encoder_name=encoder_name,
+                    color_profile=color_profile,
                     main_only_reference_sha256=control_hash,
                     teacher_coverage_sha256=teacher_hash if source == "pseudo" else None)
                 if (folder / "test_summary.json").is_file():
@@ -94,12 +100,14 @@ def main():
                     runs = {seed: baseline.train_seed(
                         seed, csv_path, coco, output_root=folder,
                         depth_source=source, kpt_order=order, model_options=model_options,
-                        training_options=training_options, encoder_name=encoder_name)
+                        training_options=training_options, encoder_name=encoder_name,
+                        color_profile=color_profile)
                         for seed in baseline.SEEDS}
                     trained_rows = baseline.finalize(
                         runs, csv_path, coco, output_root=folder,
                         reference=control_validation, reference_hash=control_hash,
-                        model_options=model_options)
+                        model_options=model_options,
+                        color_profile=color_profile if color_profile in FIXED else None)
                 keys = ("point_angle_mae_deg", "2-5m_RMSE", "light_macro_f1",
                         "light_Green_precision", "light_Green_recall", "light_Green_f1",
                         "light_Red_precision", "light_Red_recall", "light_Red_f1",

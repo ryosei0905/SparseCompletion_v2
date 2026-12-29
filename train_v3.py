@@ -29,6 +29,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn
+from color_processing import ColorSchedule, FIXED
 from model import MultiTaskNet
 from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
@@ -52,8 +53,13 @@ def train(cfg, *, resume=None, epoch_hook=None):
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
-    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher, **ds_kw)
+    color_profile = cfg.get("color_profile")
+    color_schedule = ColorSchedule(color_profile, cfg["seed"]) if color_profile else None
+    train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
+                               color_schedule=color_schedule, **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
+                             color_schedule=ColorSchedule(color_profile, cfg["seed"])
+                             if color_profile in FIXED else None,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
                              **ds_kw)
     print(f"\n=== {name} ===\ntrain {len(train_ds)} | val {len(val_ds)} | "
@@ -99,6 +105,8 @@ def train(cfg, *, resume=None, epoch_hook=None):
                   data_sha256={p:hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in [cfg['csv_path'],cfg['coco_json']]})
     (log_dir/f'{name}_config.json').write_text(json.dumps(metadata,indent=2),encoding='utf-8',newline='\n')
     for epoch in range(start, cfg["epochs"]):
+        if color_schedule is not None:
+            color_schedule.epoch.fill_(epoch)
         t0 = time.time()
         if sampler_rng is not None:
             sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)

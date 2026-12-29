@@ -25,6 +25,7 @@ from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn, IMG_SIZE
 from model import MultiTaskNet
+from color_processing import ColorSchedule
 from box_ops import cxcywh_to_xyxy, box_iou
 from evaluate import compute_depth_metrics, compute_depth_metrics_zoned, ZONES
 from kpt_order import canonicalize_tensor, CANON_NAMES
@@ -204,10 +205,11 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  model_options=None):
+                  model_options=None, color_profile=None):
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
+                         color_schedule=ColorSchedule(color_profile, 0) if color_profile else None,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
                          return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical")
     model = MultiTaskNet(encoder_name=info["encoder"], pretrained=False,
