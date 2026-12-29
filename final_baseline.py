@@ -111,7 +111,8 @@ def select(history, reference):
 def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt_order="raw",
                model_options=None, near_depth_range=None, entrance_depth_settings=None, encoder_name=None,
                geometry_weights=None, external_signal=None, detection_start_epoch=None,
-               external_signal_start_epoch=None, augmentation_profile=None, named_angle=False):
+               external_signal_start_epoch=None, augmentation_profile=None, named_angle=False,
+               training_options=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -126,6 +127,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
            "log_dir": str(folder)}
     if model_options is not None:
         cfg["model_options"] = model_options
+    if training_options is not None:
+        cfg["training_options"] = training_options
     if encoder_name is not None:
         cfg["encoder_name"] = encoder_name
     if near_depth_range is not None:

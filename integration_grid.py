@@ -125,7 +125,8 @@ def train_configuration(folder, config, identity, rows, coco, reference, externa
     train_images, test_images, _ = external
     csv_path = baseline.prepare_run(
         folder, rows, identity["dataset"], extra_sources=("integration_grid.py", "geometry_supervision.py",
-        "signal_imvisible.py", "entrance_depth.py", "augmentation.py"), **schema_settings(identity),
+        "signal_imvisible.py", "entrance_depth.py", "augmentation.py",
+        "integrated_signal_loss.py", "integrated_signal_trial.py"), **schema_settings(identity),
     )
     lock_path = folder / "selection_lock.json"
     if not (folder / "test_summary.json").is_file():
@@ -136,7 +137,9 @@ def train_configuration(folder, config, identity, rows, coco, reference, externa
             signal = ExternalSignalTraining(train_images, steps, seed, version=version) if version else None
             runs[seed] = baseline.train_seed(seed, csv_path, coco, output_root=folder,
                                              depth_source=identity["depth_source"], kpt_order=identity["kpt_order"],
-                                             external_signal=signal, **config.settings())
+                                             external_signal=signal,
+                                             training_options=identity.get("training_options"),
+                                             **config.settings())
             del signal
         baseline.finalize(runs, csv_path, coco, output_root=folder, reference=reference,
                           reference_hash=identity["reference_lock_sha256"], model_options=identity["model_options"],

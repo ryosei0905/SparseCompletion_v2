@@ -37,6 +37,7 @@ from loss import SILogLoss, SoftDeltaLoss
 from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
 from evaluate_v3 import evaluate_model, evaluate_ckpt, print_table
+from integrated_signal_loss import hard_negative_light_loss
 
 VAL_KEYS = ["delta1", "AbsRel", "mean_iou", "light_bal_acc", "kpt_px_idx", "kpt_px_canon", "kpt_spread"]
 
@@ -57,6 +58,7 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     detection_start = cfg["detection_start_epoch"]
     external_start = cfg.get("external_signal_start_epoch", detection_start)
     augmentation_profile = cfg.get("augmentation_profile")
+    training_options = cfg.get("training_options", {})
     augmentation = TrainingAugmentation(augmentation_profile, cfg["seed"]) if augmentation_profile else None
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
@@ -162,6 +164,11 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
             if use_det:
                 l_obj, l_bbox, l_kpt, l_light, _, _, iou = detection_loss(
                     out, batch, cfg["w_bbox_l1"], cfg["w_bbox_ciou"])
+                if training_options.get("hard_negative_weight", 0.0) > 0:
+                    l_light = l_light + hard_negative_light_loss(
+                        out["light"], batch["light"],
+                        fraction=training_options["hard_negative_fraction"],
+                        weight=training_options["hard_negative_weight"])
                 l_h = height_loss(out, batch) if has_height else l_obj.new_zeros(())
                 loss = (loss + cfg["w_obj"] * l_obj + cfg["w_bbox"] * l_bbox + cfg["w_kpt"] * l_kpt
                         + cfg["w_light"] * l_light + cfg["w_height"] * l_h)
