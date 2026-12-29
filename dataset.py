@@ -47,7 +47,7 @@ class CrossingDataset(Dataset):
                     use_teacher=False, max_objects=4, img_size=IMG_SIZE,
                     depth_scale=DEPTH_SCALE, depth_min=0.001, depth_max=20.0,
                     transform=None, kpt_order="raw", return_raw_keypoints=False, return_raw_order=False,
-                    augmentation=None):
+                    augmentation=None, color_schedule=None):
         # kpt_order: "raw"       = urutan keypoint apa adanya dari anotasi COCO
         #            "canonical" = diurutkan ulang ke [TL, TR, BL, BR] (kpt_order.py)
         assert kpt_order in ("raw", "canonical"), kpt_order
@@ -63,6 +63,7 @@ class CrossingDataset(Dataset):
         if augmentation is not None and split != "train":
             raise ValueError("Training augmentation is only valid for train")
         self.augmentation = augmentation
+        self.color_schedule = color_schedule
 
         # --- anotasi dari coco (bbox/keypoint), diindeks per frame_id ---
         with open(coco_json, encoding="utf-8-sig") as f:
@@ -101,7 +102,10 @@ class CrossingDataset(Dataset):
 
         # image [0,1]
         img = Image.open(r["img_path"]).convert("RGB").resize((Wt, Ht), Image.BILINEAR)
-        img = torch.from_numpy(np.asarray(img, dtype=np.float32) / 255.0).permute(2, 0, 1)
+        pixels = np.asarray(img)
+        if self.color_schedule is not None:
+            pixels = self.color_schedule.apply(pixels, i)
+        img = torch.from_numpy(pixels.astype(np.float32) / 255.0).permute(2, 0, 1)
         if brightness != 1.0 or contrast != 1.0:
             img = (((img - 0.5) * contrast + 0.5) * brightness).clamp(0.0, 1.0)
 

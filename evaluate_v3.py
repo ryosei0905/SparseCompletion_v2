@@ -24,6 +24,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from dataset import CrossingDataset, collate_fn, IMG_SIZE
+from color_processing import ColorSchedule
 from entrance_depth import EntranceDepthMetrics
 from model import MultiTaskNet
 from box_ops import cxcywh_to_xyxy, box_iou
@@ -280,12 +281,14 @@ def parse_v3_name(fname):
 
 def evaluate_ckpt(path, csv_path="dataset_v3.csv", coco_json="ds_v3/_annotations.coco.json",
                   split="test", device=None, max_objects=4, num_workers=4, final_breakdown=False,
-                  model_options=None, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False):
+                  model_options=None, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False,
+                  color_profile=None):
     if entrance_breakdown and split != "test":
         raise ValueError("Entrance diagnostics are restricted to the test split")
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     info = parse_v3_name(path)
     ds = CrossingDataset(csv_path, split, coco_json, use_teacher=False,
+                         color_schedule=ColorSchedule(color_profile, 0) if color_profile else None,
                          max_objects=max_objects, kpt_order=info["kpt_order"],
                          return_raw_keypoints=split == "test" and info["kpt_order"] == "canonical",
                          return_raw_order=(entrance_breakdown or named_angle) and info["kpt_order"] == "canonical")

@@ -16,7 +16,7 @@ from encoder_comparison import choose_conditions, workspace_paths
 import final_baseline as baseline
 from integrated_multitask import evaluate_external
 from integrated_multitask_v2 import Archive, read_archive
-from signal_imvisible import EXTERNAL_PER_CLASS, EXTERNAL_WEIGHT, ExternalSignalTraining, external_inputs
+from signal_imvisible import EXTERNAL_PER_CLASS, EXTERNAL_WEIGHT, ExternalSignalTraining, external_inputs, with_color
 
 
 EXPERIMENT = "integrated_search_depth_mask"
@@ -122,11 +122,14 @@ def corrected_control(local, condition, identity):
 
 
 def train_configuration(folder, config, identity, rows, coco, reference, external):
-    train_images, test_images, _ = external
+    color_profile = identity.get("color_profile")
+    _, test_images, _ = with_color(external, color_profile, 0)
     csv_path = baseline.prepare_run(
         folder, rows, identity["dataset"], extra_sources=("integration_grid.py", "geometry_supervision.py",
         "signal_imvisible.py", "entrance_depth.py", "augmentation.py",
-        "integrated_signal_loss.py", "integrated_signal_trial.py"), **schema_settings(identity),
+        "integrated_signal_loss.py", "integrated_signal_trial.py", "integrated_color_trial.py",
+        "color_processing.py"),
+        **schema_settings(identity),
     )
     lock_path = folder / "selection_lock.json"
     if not (folder / "test_summary.json").is_file():
@@ -134,16 +137,19 @@ def train_configuration(folder, config, identity, rows, coco, reference, externa
         steps = baseline.SPLIT_SIZES["train"] // baseline.BASE_CFG["batch_size"]
         for seed in baseline.SEEDS:
             version = identity["external_signal_version"]
+            train_images, _, _ = with_color(external, color_profile, seed)
             signal = ExternalSignalTraining(train_images, steps, seed, version=version) if version else None
             runs[seed] = baseline.train_seed(seed, csv_path, coco, output_root=folder,
                                              depth_source=identity["depth_source"], kpt_order=identity["kpt_order"],
                                              external_signal=signal,
                                              training_options=identity.get("training_options"),
+                                             color_profile=color_profile,
                                              **config.settings())
             del signal
         baseline.finalize(runs, csv_path, coco, output_root=folder, reference=reference,
                           reference_hash=identity["reference_lock_sha256"], model_options=identity["model_options"],
-                          entrance_breakdown=True, angle_length_breakdown=True, named_angle=True)
+                          entrance_breakdown=True, angle_length_breakdown=True, named_angle=True,
+                          color_profile=color_profile)
     lock = baseline.read_json(lock_path)
     if lock.get("imported_reference_lock_sha256") != identity["reference_lock_sha256"]:
         raise ValueError(f"The stored selection used a different reference: {folder}")

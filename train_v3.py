@@ -38,6 +38,7 @@ from train import depth_loss_fn, detection_loss, height_loss
 from train_teacher_only import depth_loss_teacher_only
 from evaluate_v3 import evaluate_model, evaluate_ckpt, print_table
 from integrated_signal_loss import hard_negative_light_loss
+from color_processing import ColorSchedule, FIXED
 
 VAL_KEYS = ["delta1", "AbsRel", "mean_iou", "light_bal_acc", "kpt_px_idx", "kpt_px_canon", "kpt_spread"]
 
@@ -59,16 +60,21 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
     external_start = cfg.get("external_signal_start_epoch", detection_start)
     augmentation_profile = cfg.get("augmentation_profile")
     training_options = cfg.get("training_options", {})
+    color_profile = cfg.get("color_profile")
+    color_schedule = ColorSchedule(color_profile, cfg["seed"]) if color_profile else None
     augmentation = TrainingAugmentation(augmentation_profile, cfg["seed"]) if augmentation_profile else None
 
     ds_kw = dict(max_objects=cfg["max_objects"], depth_min=1e-3, depth_max=20.0,
                  kpt_order=cfg["kpt_order"])
     train_ds = CrossingDataset(cfg["csv_path"], "train", cfg["coco_json"], use_teacher=use_teacher,
                                augmentation=augmentation,
+                               color_schedule=color_schedule,
                                return_raw_keypoints=entrance_settings is not None and canonical,
                                return_raw_order=bool(geometry_weights) and canonical,
                                **ds_kw)
     val_ds = CrossingDataset(cfg["csv_path"], "val", cfg["coco_json"], use_teacher=False,
+                             color_schedule=ColorSchedule(color_profile, cfg["seed"])
+                             if color_profile in FIXED else None,
                              return_raw_keypoints=epoch_hook is not None and cfg["kpt_order"] == "canonical",
                              return_raw_order=named_angle and canonical,
                              **ds_kw)
@@ -132,6 +138,8 @@ def train(cfg, *, resume=None, epoch_hook=None, external_signal=None):
             sampler_rng.manual_seed(cfg["seed"] * 1000 + epoch)
         if augmentation is not None:
             augmentation.epoch.fill_(epoch)
+        if color_schedule is not None:
+            color_schedule.epoch.fill_(epoch)
         model.train()
         use_det = epoch >= detection_start
         extra_batches = external_signal.batches(epoch) if external_signal is not None and epoch >= external_start else None

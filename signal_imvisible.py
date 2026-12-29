@@ -12,6 +12,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset
 
 from dataset import IMG_SIZE, LIGHT_MAP
+from color_processing import ColorSchedule, FIXED
 from evaluate_v3 import signal_metrics
 from final_baseline import digest, read_json
 
@@ -25,9 +26,10 @@ TEST_COUNTS = {"No-Light": 420, "Red": 244, "Green": 380}
 
 
 class SignalImages(Dataset):
-    def __init__(self, records, image_dir):
+    def __init__(self, records, image_dir, color_schedule=None):
         self.records = records
         self.image_dir = image_dir
+        self.color_schedule = color_schedule
 
     def __len__(self):
         return len(self.records)
@@ -35,7 +37,10 @@ class SignalImages(Dataset):
     def __getitem__(self, i):
         record = self.records[i]
         with Image.open(self.image_dir / record["file"]) as source:
-            image = np.asarray(source.convert("RGB"), dtype=np.float32) / 255.0
+            image = np.asarray(source.convert("RGB"))
+        if self.color_schedule is not None:
+            image = self.color_schedule.apply(image, i)
+        image = image.astype(np.float32) / 255.0
         return torch.from_numpy(image).permute(2, 0, 1), LIGHT_MAP[record["light"]]
 
 
@@ -109,7 +114,10 @@ class ExternalSignalTraining:
 
     def batches(self, epoch):
         self.sampler.epoch = epoch
+        if self.loader.dataset.color_schedule is not None:
+            self.loader.dataset.color_schedule.epoch.fill_(epoch)
         return iter(self.loader)
+
 
     def loss(self, model, batch, device):
         rgb, labels = (tensor.to(device) for tensor in batch)
@@ -126,6 +134,17 @@ class ExternalSignalTraining:
             for layer in normalizers:
                 layer.train()
         return EXTERNAL_WEIGHT * F.cross_entropy(logits, labels)
+
+
+def with_color(external, profile, seed):
+    """Apply fixed preprocessing to external train/test; random only to train."""
+    train, test, identity = external
+    if not profile:
+        return external
+    train = SignalImages(train.records, train.image_dir, ColorSchedule(profile, seed))
+    test = SignalImages(test.records, test.image_dir,
+                        ColorSchedule(profile, 0) if profile in FIXED else None)
+    return train, test, identity
 
 
 @torch.inference_mode()

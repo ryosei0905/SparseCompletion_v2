@@ -14,6 +14,7 @@ import numpy as np
 from local_runtime import ROOT
 from train_v3 import BASE_CFG, run_name, train
 from evaluate_v3 import evaluate_ckpt
+from color_processing import FIXED
 import torch
 
 
@@ -112,7 +113,7 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
                model_options=None, near_depth_range=None, entrance_depth_settings=None, encoder_name=None,
                geometry_weights=None, external_signal=None, detection_start_epoch=None,
                external_signal_start_epoch=None, augmentation_profile=None, named_angle=False,
-               training_options=None):
+               training_options=None, color_profile=None):
     folder = (output_root or RESULTS) / f"seed_{seed}"
     folder.mkdir(exist_ok=True)
     weights = folder / "epochs"
@@ -129,6 +130,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
         cfg["model_options"] = model_options
     if training_options is not None:
         cfg["training_options"] = training_options
+    if color_profile is not None:
+        cfg["color_profile"] = color_profile
     if encoder_name is not None:
         cfg["encoder_name"] = encoder_name
     if near_depth_range is not None:
@@ -177,7 +180,8 @@ def train_seed(seed, csv_path, coco, *, output_root=None, depth_source="gt", kpt
 
 
 def finalize(runs, csv_path, coco, *, output_root=None, reference=None, reference_hash=None,
-             model_options=None, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False):
+             model_options=None, entrance_breakdown=False, angle_length_breakdown=False, named_angle=False,
+             color_profile=None):
     output_root = output_root or RESULTS
     if reference is None:
         reference = {k: mean(history[-1]["validation"][k] for history, _, _ in runs.values()) for k in METRICS}
@@ -215,7 +219,8 @@ def finalize(runs, csv_path, coco, *, output_root=None, reference=None, referenc
             temporary.replace(selected)
         result = evaluate_ckpt(str(selected), str(csv_path), str(coco), split="test", final_breakdown=True,
                                model_options=model_options, entrance_breakdown=entrance_breakdown,
-                               angle_length_breakdown=angle_length_breakdown, named_angle=named_angle)
+                               angle_length_breakdown=angle_length_breakdown, named_angle=named_angle,
+                               color_profile=color_profile if color_profile in FIXED else None)
         rows.append({"seed": int(seed), "selected_epoch": entry["epoch"], **result})
     (output_root / "test_results.csv").write_bytes(csv_data(rows))
     mean_keys = [key for key in rows[0] if (key in METRICS or key in ("RMSE", "0-5m_RMSE",
